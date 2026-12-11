@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏝️</text></svg>" />
   <title>Super Fun 教材整合平台 - 3D 環遊英語島</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,6 +15,7 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/build/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/controls/OrbitControls.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/renderers/CSS2DRenderer.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
 <body>
 
@@ -449,21 +451,34 @@
 
       <!-- Tab 1: 數據看板 -->
       <div id="adminTabDashboard">
-        <div class="admin-control-bar">
-          <label class="font-bold text-sm">班級篩選：</label>
-          <select id="adminFilterClass" onchange="renderAdminFilteredData()"><option value="ALL">全部班級</option></select>
-          <label class="font-bold text-sm">題型模式：</label>
-          <select id="adminFilterMode" onchange="renderAdminFilteredData()">
-            <option value="ALL">全部題型</option>
-            <option value="listening">👂 看圖測驗</option>
-            <option value="phonicsQuiz">🔤 辨音測驗</option>
-            <option value="sentenceListenEn">🎧 句子聽力(英)</option>
-            <option value="sentenceListenZh">💬 句子聽力(中)</option>
-            <option value="speaking">🎙️ 口說測驗</option>
-            <option value="storyListening">📖 故事聽力</option>
-          </select>
-          <button type="button" onclick="fetchAdminRecords()" class="px-4 py-2 bg-sky-600 text-white font-bold rounded-lg text-sm">🔄 重新整理</button>
-          <button type="button" onclick="exportAdminCsv()" class="px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg text-sm">📥 匯出 Excel</button>
+        <div class="admin-control-bar flex-wrap">
+          <div class="flex items-center gap-2">
+            <label class="font-bold text-sm">班級：</label>
+            <select id="adminFilterClass" onchange="renderAdminFilteredData()"><option value="ALL">全部班級</option></select>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="font-bold text-sm">單元：</label>
+            <select id="adminFilterUnit" onchange="renderAdminFilteredData()"><option value="ALL">全部單元</option></select>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="font-bold text-sm">題型：</label>
+            <select id="adminFilterMode" onchange="renderAdminFilteredData()">
+              <option value="ALL">全部題型</option>
+              <option value="listening">👂 看圖測驗</option>
+              <option value="phonicsQuiz">🔤 辨音測驗</option>
+              <option value="sentenceListenEn">🎧 句子聽力(英)</option>
+              <option value="sentenceListenZh">💬 句子聽力(中)</option>
+              <option value="speaking">🎙️ 口說測驗</option>
+              <option value="storyListening">📖 故事聽力</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="adminFilterSearch" type="text" placeholder="🔍 搜尋學生姓名/座號" oninput="renderAdminFilteredData()" class="p-1.5 border rounded-lg text-sm font-bold w-44" />
+          </div>
+          <div class="flex gap-2 ml-auto">
+            <button type="button" onclick="fetchAdminRecords()" class="px-3.5 py-2 bg-sky-600 text-white font-bold rounded-lg text-sm">🔄 重新整理</button>
+            <button type="button" onclick="exportAdminCsv()" class="px-3.5 py-2 bg-emerald-600 text-white font-bold rounded-lg text-sm">📥 匯出 Excel</button>
+          </div>
         </div>
 
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-5">
@@ -487,14 +502,25 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
           <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <h4 class="font-black text-slate-800 m-0 mb-3">各班練習量與平均正確率</h4>
+            <h4 class="font-black text-slate-800 m-0 mb-3">各班練習量與正確率</h4>
             <div class="h-60"><canvas id="classChart"></canvas></div>
+          </div>
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <h4 class="font-black text-slate-800 m-0 mb-3">四大核心能力診斷</h4>
+            <div class="h-60"><canvas id="abilityRadarChart"></canvas></div>
           </div>
           <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
             <h4 class="font-black text-slate-800 m-0 mb-3">高頻錯題排行 TOP 8</h4>
             <div class="h-60"><canvas id="mistakeChart"></canvas></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-1 gap-4 mb-5">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <h4 class="font-black text-slate-800 m-0 mb-3">各單元學習成效與作答熱度</h4>
+            <div class="h-60"><canvas id="unitPerformanceChart"></canvas></div>
           </div>
         </div>
 
@@ -684,6 +710,52 @@
         <p>🔄 <strong>單人重測解鎖</strong>：正式測驗交卷後會自動鎖定，若需補考可於成績名冊點擊「允許重測」。</p>
       </div>
       <button type="button" class="login-btn mt-4" onclick="closeTeacherGuideModal()">關閉手冊</button>
+    </div>
+  </div>
+
+
+  <!-- 彈窗 4：個別學生學習歷程診斷卡 -->
+  <div id="studentDiagnosticModal" class="admin-modal-wrapper">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-6 max-h-[88vh] overflow-y-auto shadow-2xl relative">
+      <div class="flex justify-between items-center mb-4 border-b pb-3">
+        <div>
+          <h3 id="diagStudentName" class="text-xl font-black text-indigo-900 m-0">學生學習診斷報告</h3>
+          <span id="diagStudentMeta" class="text-xs font-bold text-slate-500">班級｜座號</span>
+        </div>
+        <button type="button" onclick="closeStudentDiagnosticModal()" class="w-8 h-8 rounded-full bg-slate-100 font-black text-slate-700">✕</button>
+      </div>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+        <div class="bg-indigo-50 p-3 rounded-2xl text-center border border-indigo-100">
+          <div class="text-[11px] font-bold text-indigo-700">總測驗次數</div>
+          <div id="diagTotalAttempts" class="text-xl font-black text-indigo-900 mt-1">0 次</div>
+        </div>
+        <div class="bg-emerald-50 p-3 rounded-2xl text-center border border-emerald-100">
+          <div class="text-[11px] font-bold text-emerald-700">平均正確率</div>
+          <div id="diagAvgAccuracy" class="text-xl font-black text-emerald-900 mt-1">0%</div>
+        </div>
+        <div class="bg-amber-50 p-3 rounded-2xl text-center border border-amber-100">
+          <div class="text-[11px] font-bold text-amber-700">精熟單元數</div>
+          <div id="diagMasteredUnits" class="text-xl font-black text-amber-900 mt-1">0 個</div>
+        </div>
+        <div class="bg-rose-50 p-3 rounded-2xl text-center border border-rose-100">
+          <div class="text-[11px] font-bold text-rose-700">需加強題型</div>
+          <div id="diagWeakMode" class="text-xs font-black text-rose-900 mt-1.5 truncate">-</div>
+        </div>
+      </div>
+      <div class="mb-4">
+        <h4 class="font-black text-slate-800 text-sm mb-2">💡 個人常錯單字與句型 TOP 5</h4>
+        <div id="diagWrongList" class="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-2 bg-slate-50 rounded-xl border"></div>
+      </div>
+      <div>
+        <h4 class="font-black text-slate-800 text-sm mb-2">📜 近期作答紀錄明細</h4>
+        <div class="max-h-48 overflow-y-auto border rounded-xl">
+          <table class="admin-table text-xs">
+            <thead><tr><th>時間</th><th>單元</th><th>題型</th><th>得分</th></tr></thead>
+            <tbody id="diagRecordsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <button type="button" class="login-btn mt-5 py-2.5 text-sm" onclick="closeStudentDiagnosticModal()">關閉診斷報告</button>
     </div>
   </div>
 
