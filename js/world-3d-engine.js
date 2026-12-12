@@ -1,4 +1,4 @@
-// js/world-3d-engine.js (v18 - 整合晴天藍天與陰雨烏雲全景貼圖 + 全島植被與海鷗船隻棉花糖統一化 + 地標接地陰影與輪廓背光)
+// js/world-3d-engine.js (v19 - 修正山峰遮擋與鏡頭縮放邊界 + 調高鯨魚浮出高度與內縮航道 + 黃金視窗熱氣球與樹冠飽和度優化)
 (function() {
   let scene, camera, renderer, labelRenderer, controls;
   let sunLight, ambientLight, hemiLight, sunMesh, moonMesh, starPoints, celestialPivot, skyDomeMesh;
@@ -329,7 +329,7 @@
         overviewTarget: { x: 0, y: 0.5, z: 2.0 },
         islandFocusOffset: { dx: 0, dy: 14.5, dz: 18.5, targetDy: 0.6 },
         stationFocusOffset: { dx: 0, dy: 8.5, dz: 11.0, targetDy: 1.0 },
-        minDist: 6.5, maxDist: 82, lowPower: true
+        minDist: 6.5, maxDist: 56, lowPower: true
       };
     } else if (w < 1024) {
       return {
@@ -338,7 +338,7 @@
         overviewTarget: { x: 0, y: 0.4, z: 1.0 },
         islandFocusOffset: { dx: 1.5, dy: 13.0, dz: 16.5, targetDy: 0.6 },
         stationFocusOffset: { dx: 1.5, dy: 8.0, dz: 10.5, targetDy: 1.0 },
-        minDist: 6.0, maxDist: 82, lowPower: !!isLowHardware
+        minDist: 6.0, maxDist: 56, lowPower: !!isLowHardware
       };
     } else {
       return {
@@ -347,7 +347,7 @@
         overviewTarget: { x: -1.8, y: 0.4, z: 0.5 },
         islandFocusOffset: { dx: 1.8, dy: 12.2, dz: 15.8, targetDy: 0.6 },
         stationFocusOffset: { dx: 1.5, dy: 7.5, dz: 10.0, targetDy: 1.0 },
-        minDist: 5.5, maxDist: 85, lowPower: !!isLowHardware
+        minDist: 5.5, maxDist: 56, lowPower: !!isLowHardware
       };
     }
   }
@@ -1363,8 +1363,8 @@
       persistentAnimations.push({
         type: 'sky_balloon',
         mesh: balloon,
-        radius: 11.5 + b * 6.2,
-        baseY: 13.8 + b * 1.4,
+        radius: 11.0 + b * 5.8,
+        baseY: 10.5 + b * 1.25,
         speed: (b % 2 === 0 ? 0.065 : -0.055),
         phase: (b / 3) * Math.PI * 2
       });
@@ -1391,10 +1391,11 @@
       const cluster = new THREE.Group();
       cluster.position.set(cx, -0.45, cz);
 
+      // 縮小中景山峰高度與體積約 30%，避免旋轉視角時遮擋中央群島
       const peaks = [
-        { ox: 0, oz: 0, r: 5.5 + (i % 3) * 1.1, h: 7.5 + (i % 4) * 1.6 },
-        { ox: 3.4, oz: 1.8, r: 3.8, h: 4.6 + (i % 2) * 1.2 },
-        { ox: -3.1, oz: -1.4, r: 3.4, h: 4.0 + (i % 3) * 0.9 }
+        { ox: 0, oz: 0, r: 4.0 + (i % 3) * 0.8, h: 5.0 + (i % 4) * 1.05 },
+        { ox: 2.6, oz: 1.3, r: 2.8, h: 3.2 + (i % 2) * 0.8 },
+        { ox: -2.4, oz: -1.1, r: 2.5, h: 2.8 + (i % 3) * 0.65 }
       ];
 
       // 共用山峰手繪棉花糖皮膚材質（支援 assets/textures/mountain_skin.jpg 覆蓋）
@@ -1411,7 +1412,7 @@
       }
       const mtnSkinMat = window.__SHARED_MTN_SKIN_MAT__;
 
-      let maxPeakRadius = 6.5;
+      let maxPeakRadius = 4.8;
       peaks.forEach(function(pk, pIdx) {
         // 棉花糖圓潤山峰：重映射 UV (v=0山腳 -> v=1山頂) 讓手繪雪冠與水彩岩層皮膚完美貼合
         const geo = new THREE.SphereGeometry(pk.r, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.54);
@@ -1481,13 +1482,13 @@
       });
     }
 
-    // 1. 極遠巨型連綿山脈剪影（18 座寬闊宏偉遠峰，呈現大氣透視「山外有山」）
+    // 1. 極遠低矮連綿遠山剪影（高度壓低至 8.5~13.5，貼近海平面，留出開闊天空空間）
     const farPeakCount = 18;
     for (let i = 0; i < farPeakCount; i++) {
       const ang = (i / farPeakCount) * Math.PI * 2 + 0.08;
-      const dist = farRadius + (i % 3) * 10.5;
-      const h = 18.5 + (i % 4) * 3.2;
-      const r = 15.0 + (i % 3) * 4.2;
+      const dist = farRadius + (i % 3) * 9.5;
+      const h = 8.5 + (i % 4) * 1.65;
+      const r = 16.5 + (i % 3) * 4.5;
 
       const geo = new THREE.SphereGeometry(r, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
       const pos = geo.attributes.position;
@@ -1501,7 +1502,7 @@
       geo.computeVertexNormals();
 
       const peak = new THREE.Mesh(geo, farMountainMaterial);
-      peak.position.set(Math.cos(ang) * dist, -1.2, Math.sin(ang) * dist);
+      peak.position.set(Math.cos(ang) * dist, -0.9, Math.sin(ang) * dist);
       peak.castShadow = false;
       peak.receiveShadow = false;
       farHorizonGroup.add(peak);
@@ -2243,7 +2244,7 @@
             const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.55, 12), smoothTrunkMat);
             trunk.position.y = 0.27;
             tree.add(trunk);
-            const crownMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x94a3b8 : 0xf9a8d4, emissive: 0xf472b6, emissiveIntensity: 0.08, roughness: 0.95, flatShading: false });
+            const crownMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x94a3b8 : 0xf472b6, emissive: 0xdb2777, emissiveIntensity: 0.05, roughness: 0.94, flatShading: false });
             const c1 = new THREE.Mesh(new THREE.SphereGeometry(0.44, 16, 12), crownMat);
             c1.position.y = 0.76;
             c1.castShadow = true;
@@ -2255,7 +2256,7 @@
             const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.48, 12), smoothTrunkMat);
             trunk.position.y = 0.24;
             tree.add(trunk);
-            const pineMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x64748b : 0x16a34a, emissive: 0x15803d, emissiveIntensity: 0.06, roughness: 0.94, flatShading: false });
+            const pineMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x64748b : 0x15803d, emissive: 0x14532d, emissiveIntensity: 0.04, roughness: 0.94, flatShading: false });
             const c1 = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 12), pineMat);
             c1.scale.set(1.05, 0.85, 1.05);
             c1.position.y = 0.68;
@@ -2477,7 +2478,7 @@
       spatialRegistry.islands.push(isl);
     });
     spatialRegistry.maxArchipelagoExtent = maxExtent;
-    rebuildOuterMountainRing(maxExtent + 16);
+    rebuildOuterMountainRing(maxExtent + 32);
 
     const catTagPrefixMap = {
       lesson1: '[L1] ', lesson2: '[L2] ', lesson3: '[L3] ', lesson4: '[L4] ',
@@ -2660,7 +2661,7 @@
       });
     }
 
-    // 深海巡游噴水鯨魚（巡航於安全深海帶，避開所有島嶼、碼頭、橋梁與外圍山脈）
+    // 深海巡游噴水鯨魚（軌道內縮 2.5 單位遠離外圍山腳，並貼近安全深海帶）
     for (let w = 0; w < 2; w++) {
       const whaleObj = createDeepSeaWhale();
       scene.add(whaleObj.mesh);
@@ -2670,7 +2671,7 @@
         mesh: whaleObj.mesh,
         tailPivot: whaleObj.tailPivot,
         spoutDrops: whaleObj.spoutDrops,
-        radius: safeOrbitR + 2.0 + w * 4.5,
+        radius: Math.max(maxExtent + 4.3, safeOrbitR - 2.5) + w * 3.8,
         speed: w === 0 ? -0.055 : 0.048,
         phase: w * Math.PI + 0.8
       });
@@ -3123,9 +3124,9 @@
       const a = elapsed * item.speed + item.phase;
       const vx = -Math.sin(a) * item.speed;
       const vz = Math.cos(a) * item.speed;
-      // 週期性浮出水面呼吸與下潛
+      // 調高浮出水面基準高度，讓圓潤身軀、大眼睛與粉紅腮紅清晰可見
       const diveWave = Math.sin(elapsed * 0.55 + item.phase);
-      const wy = -0.68 + diveWave * 0.45;
+      const wy = -0.26 + diveWave * 0.36;
       item.mesh.position.set(Math.cos(a) * item.radius, wy, Math.sin(a) * item.radius);
       item.mesh.rotation.y = Math.atan2(vx, vz);
       item.mesh.rotation.x = -Math.cos(elapsed * 0.55 + item.phase) * 0.14;
@@ -3135,7 +3136,7 @@
       }
       // 浮出水面最高點時觸發噴水柱特效
       if (item.spoutDrops) {
-        const isSurfacing = diveWave > 0.45;
+        const isSurfacing = diveWave > 0.30;
         item.spoutDrops.forEach(function(drop, dIdx) {
           drop.visible = isSurfacing;
           if (isSurfacing) {
