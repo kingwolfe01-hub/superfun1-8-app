@@ -14,6 +14,11 @@ function getProgressStorageKey() {
   return `sf_progress_${loggedInStudent.school}_${loggedInStudent.gradeClass}_${loggedInStudent.number}_${currentBookId}`;
 }
 
+function getPendingQueueKey() {
+  if (!loggedInStudent || !currentBookId) return 'sf_pending_sync_guest';
+  return `sf_pending_sync_${loggedInStudent.school}_${loggedInStudent.gradeClass}_${loggedInStudent.number}_${currentBookId}`;
+}
+
 function getStudentUnitProgress() {
   try {
     return JSON.parse(localStorage.getItem(getProgressStorageKey()) || '{}');
@@ -27,13 +32,169 @@ function saveMissionProgress(unitId, missionKey, scorePercent = 100) {
   const prog = getStudentUnitProgress();
   if (!prog[unitId]) prog[unitId] = {};
   const prev = prog[unitId][missionKey] || { completed: false, bestScore: 0 };
+  const best = Math.max(prev.bestScore || 0, Math.round(scorePercent));
   prog[unitId][missionKey] = {
     completed: true,
-    bestScore: Math.max(prev.bestScore || 0, Math.round(scorePercent))
+    bestScore: best,
+    score: best
   };
   try {
     localStorage.setItem(getProgressStorageKey(), JSON.stringify(prog));
   } catch (e) {}
+}
+
+// =========================================================================
+// 跨裝置雲端成績同步與自動補傳機制 (Cloud Pull & Retry Queue)
+// =========================================================================
+function enqueuePendingSync(payload) {
+  try {
+    const q = JSON.parse(localStorage.getItem(getPendingQueueKey()) || '[]');
+    q.push(payload);
+    localStorage.setItem(getPendingQueueKey(), JSON.stringify(q.slice(-40)));
+  } catch (e) {}
+}
+
+function flushPendingSyncQueue() {
+  if (!loggedInStudent || !GOOGLE_SCRIPT_URL) return Promise.resolve();
+  let q = [];
+  try {
+    q = JSON.parse(localStorage.getItem(getPendingQueueKey()) || '[]');
+  } catch (e) { q = []; }
+  if (!q.length) return Promise.resolve();
+
+  const remaining = [];
+  const tasks = q.map(item =>
+    fetch(GOOGLE_SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(item)
+    })
+      .then(r => r.json())
+      .then(res => {
+        if (!res || (res.status !== 'success' && res.result !== 'success')) {
+          remaining.push(item);
+        }
+      })
+      .catch(() => { remaining.push(item); })
+  );
+
+  return Promise.all(tasks).then(() => {
+    try {
+      localStorage.setItem(getPendingQueueKey(), JSON.stringify(remaining));
+    } catch (e) {}
+  });
+}
+
+function normalizeUnitTitleForMatch(str) {
+  return String(str || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '');
+}
+
+function matchCatalogUnitFromRecord(recUnitTitle, catalog) {
+  const target = normalizeUnitTitleForMatch(recUnitTitle);
+  if (!target) return null;
+  let found = catalog.find(u => normalizeUnitTitleForMatch(u.title) === target || normalizeUnitTitleForMatch(u.id) === target);
+  if (found) return found;
+  found = catalog.find(u => {
+    const uNorm = normalizeUnitTitleForMatch(u.title);
+    return uNorm && (uNorm.includes(target) || target.includes(uNorm));
+  });
+  return found || null;
+}
+
+function mapRecordModeKey(rawMode) {
+  const m = String(rawMode || '').trim();
+  const alias = {
+    '看圖測驗': 'listening',
+    '看圖聽力測驗': 'listening',
+    '辨音測驗': 'phonicsQuiz',
+    '單字辨音拼寫': 'phonicsQuiz',
+    '句子聽力(英)': 'sentenceListenEn',
+    '句子聽力(中)': 'sentenceListenZh',
+    '口說測驗': 'speaking',
+    '課文句型口說測驗': 'speaking',
+    '故事聽力': 'storyListening',
+    '故事聽力測驗': 'storyListening',
+    '故事閱讀': 'storyRead',
+    '單字閃示卡': 'flashcard',
+    '核心句子跟讀': 'sentencePractice'
+  };
+  return alias[m] || m;
+}
+
+function syncStudentCloudProgress() {
+  if (!loggedInStudent || !GOOGLE_SCRIPT_URL || !currentBook) return;
+  const stampBadgeEl = document.getElementById('total-stamp-badge');
+  if (stampBadgeEl) stampBadgeEl.textContent = '☁️ 同步雲端進度中...';
+
+  flushPendingSyncQueue().finally(() => {
+    const queryUrl = `${GOOGLE_SCRIPT_URL}?action=getRecords&school=${encodeURIComponent(loggedInStudent.school || ACTIVE_SCHOOL.schoolValue)}`;
+    fetch(queryUrl)
+      .then(r => r.json())
+      .then(data => {
+        const rows = Array.isArray(data) ? data : (data.records || data.data || []);
+        if (!Array.isArray(rows) || !rows.length) {
+          if (vocabNavLevel === 'hub') renderWorldMapHub();
+          return;
+        }
+
+        const stuClass = String(loggedInStudent.gradeClass || '').trim();
+        const stuNum = String(loggedInStudent.number || '').trim();
+        const stuName = String(loggedInStudent.rawName || loggedInStudent.name || '').trim();
+        const catalog = currentBook.unitCatalog || [];
+        const prog = getStudentUnitProgress();
+        let updatedCount = 0;
+
+        rows.forEach(rec => {
+          const rClass = String(rec.gradeClass || rec.class || rec['班級'] || '').trim();
+          const rNum = String(rec.number || rec.seat || rec['座號'] || '').trim();
+          const rName = String(rec.name || rec['姓名'] || '').trim();
+          const rBook = String(rec.bookId || rec['冊別'] || '').trim();
+
+          if (rClass && stuClass && rClass !== stuClass) return;
+          if (rNum && stuNum && rNum !== stuNum) return;
+          if (!rNum && rName && stuName && rName !== stuName) return;
+          if (rBook && currentBookId && rBook !== currentBookId) return;
+
+          const rawUnit = rec.unit || rec['單元'] || '';
+          const unitObj = matchCatalogUnitFromRecord(rawUnit, catalog);
+          if (!unitObj) return;
+
+          const modeKey = mapRecordModeKey(rec.mode || rec['題型'] || '');
+          if (!modeKey) return;
+
+          const rawScore = Number(rec.score ?? rec['得分'] ?? 0);
+          const rawTotal = Number(rec.total ?? rec['總題數'] ?? 0);
+          let pct = 0;
+          if (rawTotal > 0) {
+            pct = Math.round((rawScore / rawTotal) * 100);
+          } else if (rawScore > 0) {
+            pct = Math.round(rawScore);
+          }
+
+          if (!prog[unitObj.id]) prog[unitObj.id] = {};
+          const prevBest = Number(prog[unitObj.id][modeKey]?.bestScore || prog[unitObj.id][modeKey]?.score || 0);
+          const mergedBest = Math.max(prevBest, pct);
+          prog[unitObj.id][modeKey] = {
+            completed: true,
+            bestScore: mergedBest,
+            score: mergedBest
+          };
+          updatedCount++;
+        });
+
+        if (updatedCount > 0) {
+          try {
+            localStorage.setItem(getProgressStorageKey(), JSON.stringify(prog));
+          } catch (e) {}
+        }
+        if (vocabNavLevel === 'hub') renderWorldMapHub();
+        if (selectedUnitObj) refreshMissionMenuBadges();
+      })
+      .catch(err => {
+        console.warn('Cloud progress sync skipped:', err);
+        if (vocabNavLevel === 'hub') renderWorldMapHub();
+      });
+  });
 }
 
 function initVocabForCurrentBook() {
@@ -198,16 +359,24 @@ function renderWorldMapHub() {
   updateWorldFilterAvailability(catalog);
   const progress = getStudentUnitProgress();
 
+  // 與 3D 引擎 v22 一致：必須該站所有計分測驗關卡皆達 100 分才算取得滿分制霸印章
   let totalCompletedUnits = 0;
   catalog.forEach(unit => {
     const unitProg = progress[unit.id] || {};
-    const doneCount = Object.values(unitProg).filter(x => x && x.completed).length;
-    const totalMissions = getAvailableMissionsForUnit(unit).length;
-    if (totalMissions > 0 && doneCount >= totalMissions) totalCompletedUnits++;
+    const scoredMissions = getAvailableMissionsForUnit(unit).filter(m => m.isScored);
+    const targetMissions = scoredMissions.length > 0 ? scoredMissions : getAvailableMissionsForUnit(unit);
+    let perfectCount = 0;
+    targetMissions.forEach(m => {
+      const rec = unitProg[m.key];
+      if (rec && Math.max(Number(rec.bestScore || 0), Number(rec.score || 0)) >= 100) {
+        perfectCount++;
+      }
+    });
+    if (targetMissions.length > 0 && perfectCount >= targetMissions.length) totalCompletedUnits++;
   });
   const stampBadgeEl = document.getElementById('total-stamp-badge');
   if (stampBadgeEl) {
-    stampBadgeEl.textContent = `🛂 ${totalCompletedUnits} / ${catalog.length} 枚印章`;
+    stampBadgeEl.textContent = `🛂 ${totalCompletedUnits} / ${catalog.length} 枚滿分印章`;
   }
 
   if (typeof window.render3DWorldFromCatalog === 'function') {
@@ -278,7 +447,7 @@ function openUnitMissionMenu(unitId, autoLaunchOnDesktop = true) {
   document.getElementById('vocab-header-title').textContent = `${unit.badgeIcon || '🏝️'} ${unit.title}`;
   document.getElementById('vocab-header-subtitle').textContent = unit.subtitle || '請選擇要挑戰的學習任務';
   document.getElementById('selected-unit-title').textContent = unit.title;
-  document.getElementById('selected-unit-subtitle').textContent = '完成任務即可在 3D 島嶼升起通關金旗！';
+  document.getElementById('selected-unit-subtitle').textContent = '所有計分測驗皆達 100 分，即可在 3D 島嶼升起通關金旗！';
   refreshMissionMenuBadges();
 
   const missions = getAvailableMissionsForUnit(unit);
@@ -296,9 +465,12 @@ function refreshMissionMenuBadges() {
 
   listEl.innerHTML = missions.map((m, idx) => {
     const mProg = progress[m.key];
-    const isDone = !!(mProg && mProg.completed);
+    const bestScore = Number(mProg?.bestScore || mProg?.score || 0);
+    const isDone = m.isScored ? (bestScore >= 100) : !!(mProg && mProg.completed);
     const isCurrent = (vocabNavLevel === 'stage' && currentMode === m.key);
-    const statusText = isDone ? (m.isScored ? `⭐ ${mProg.bestScore}分` : '✅ 已完成') : '出發 →';
+    const statusText = m.isScored
+      ? (bestScore >= 100 ? '🚩 100分滿分' : (bestScore > 0 ? `⭐ 最高 ${bestScore}分` : '出發 →'))
+      : (isDone ? '✅ 已閱讀' : '出發 →');
     return `<button type="button" class="mission-card-btn ${isDone ? 'done' : ''} ${isCurrent ? 'current-active' : ''}" onclick="launchUnitMission('${m.key}')">
       <div class="mission-left">
         <span class="mission-step-num">${isDone ? '✓' : (idx + 1)}</span>
@@ -1058,8 +1230,9 @@ function submitQuizRecord(mode, scoreVal, totalVal, wrongList = []) {
       if (tipEl) tipEl.innerHTML = '☁️ 成績已自動記錄至後台';
     })
     .catch(() => {
+      enqueuePendingSync(payload);
       const tipEl = document.getElementById(`${mode}-upload-tip`);
-      if (tipEl) tipEl.innerHTML = '⚠️ 網路不穩，暫未上傳成功';
+      if (tipEl) tipEl.innerHTML = '⚠️ 網路不穩，已暫存本機並將於連線後自動補傳';
     });
 }
 
@@ -1285,8 +1458,10 @@ window.openStationPreviewDrawer = function(unitId) {
   const progress = getStudentUnitProgress()[unit.id] || {};
   if (pillsEl) {
     pillsEl.innerHTML = missions.map(m => {
-      const done = progress[m.key]?.completed;
-      return `<span class="text-xs font-extrabold px-2.5 py-1 rounded-full ${done ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}">${done ? '✅' : '🎯'} ${escapeHtml(m.name)}</span>`;
+      const rec = progress[m.key];
+      const best = Number(rec?.bestScore || rec?.score || 0);
+      const done = m.isScored ? (best >= 100) : !!rec?.completed;
+      return `<span class="text-xs font-extrabold px-2.5 py-1 rounded-full ${done ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}">${done ? '🚩' : '🎯'} ${escapeHtml(m.name)}</span>`;
     }).join('');
   }
   if (enterBtn) {

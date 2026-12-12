@@ -143,7 +143,8 @@ function handleStudentLogin() {
           gradeClass: serverStudent.gradeClass || gradeClass,
           number: serverStudent.number || number,
           name: serverStudent.displayName || data.displayName || name,
-          displayName: serverStudent.displayName || data.displayName || name
+          displayName: serverStudent.displayName || data.displayName || name,
+          rawName: name
         };
         currentClassInfo = resolved.classInfo;
         currentBook = resolved.book;
@@ -166,6 +167,9 @@ function handleStudentLogin() {
         document.getElementById('main-menu-wrapper').style.display = 'flex';
 
         if (typeof renderWorldMapHub === 'function') renderWorldMapHub();
+        if (typeof syncStudentCloudProgress === 'function') {
+          syncStudentCloudProgress();
+        }
         if (typeof checkActiveStudentExam === 'function') {
           checkActiveStudentExam(loggedInStudent.gradeClass, loggedInStudent.number);
         }
