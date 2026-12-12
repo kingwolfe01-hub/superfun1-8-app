@@ -1,4 +1,4 @@
-// js/world-3d-engine.js (v19 - 修正山峰遮擋與鏡頭縮放邊界 + 調高鯨魚浮出高度與內縮航道 + 黃金視窗熱氣球與樹冠飽和度優化)
+// js/world-3d-engine.js (v21 - 支援載入外部精細 .glb 動態道具與載具 prop_balloon/prop_sailboat/prop_ferry/prop_seagull + 保留程式備援)
 (function() {
   let scene, camera, renderer, labelRenderer, controls;
   let sunLight, ambientLight, hemiLight, sunMesh, moonMesh, starPoints, celestialPivot, skyDomeMesh;
@@ -13,6 +13,13 @@
   let rainSkyDomeMesh = null;
   let rimLight = null;
   const shootingStars = [];
+  // 海浪特效 2.0 與慶典動態系統
+  const wavingFlags = [];        // 站點隨風飄揚三角錦旗
+  const dynamicWakeRings = [];   // 船尾與鯨魚擴散水波環
+  let waterGlintPoints = null;   // 海面陽光/月光閃爍星芒
+  const islandRewardBeacons = []; // 整座島嶼制霸光柱與旋轉皇冠
+  const grandCelebrationItems = []; // 全島全部通關彩虹與煙火粒子
+  let wakeSpawnTimer = 0;
   let baseFogDensity = 0.0046;
   let isInitialized = false;
 
@@ -72,8 +79,34 @@
     phonics: 'assets/models/landmark_phonics.glb',
     numbers: 'assets/models/landmark_numbers.glb',
     dailytalk: 'assets/models/landmark_dailytalk.glb',
-    festival: 'assets/models/landmark_festival.glb'
+    festival: 'assets/models/landmark_festival.glb',
+    prop_balloon: 'assets/models/prop_balloon.glb',
+    prop_sailboat: 'assets/models/prop_sailboat.glb',
+    prop_ferry: 'assets/models/prop_ferry.glb',
+    prop_seagull: 'assets/models/prop_seagull.glb'
   };
+
+  // 將精細 .glb 道具掛載至容器（載入成功後自動隱藏備援幾何，並綁定海鷗拍翅節點）
+  function attachGLBPropToContainer(propKey, container, fallbackGroup, scaleVal, animEntry) {
+    const url = LANDMARK_GLB_FILES[propKey];
+    if (!url) return;
+    loadGLBTemplate(url, function(tpl) {
+      if (fallbackGroup && fallbackGroup.parent) {
+        fallbackGroup.parent.remove(fallbackGroup);
+      }
+      const clone = tpl.clone(true);
+      clone.scale.setScalar(scaleVal || 1.0);
+      clone.traverse(function(c) {
+        if (c.isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+        }
+        if (animEntry && c.name === 'LeftWing') animEntry.glbLeftWing = c;
+        if (animEntry && c.name === 'RightWing') animEntry.glbRightWing = c;
+      });
+      container.add(clone);
+    });
+  }
 
   // 7 大主題群島：重新校準高質感低泛白配色 + 溫潤石板/木棧道路色
   const THEME_ISLAND_CONFIGS = {
@@ -1324,10 +1357,21 @@
     const oceanGeo = createCircularOceanGeometry(172, oceanRings, oceanSegs);
     oceanBasePositions = Float32Array.from(oceanGeo.attributes.position.array);
 
+    // 海浪特效 2.0：加入頂點色彩陣列，支援波谷深海藍至浪峰碎浪白沫動態著色
+    const vCount = oceanGeo.attributes.position.count;
+    const oceanColors = new Float32Array(vCount * 3);
+    for (let i = 0; i < vCount; i++) {
+      oceanColors[i * 3] = 0.03;
+      oceanColors[i * 3 + 1] = 0.57;
+      oceanColors[i * 3 + 2] = 0.70;
+    }
+    oceanGeo.setAttribute('color', new THREE.BufferAttribute(oceanColors, 3));
+
     const oceanMat = new THREE.MeshStandardMaterial({
-      color: 0x0891b2,
-      roughness: 0.16,
-      metalness: 0.28,
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.14,
+      metalness: 0.30,
       flatShading: true
     });
     oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
@@ -1335,20 +1379,49 @@
     oceanMesh.receiveShadow = true;
     scene.add(oceanMesh);
 
+    // 海面陽光/月光閃爍波光粒點 (Water Glint)
+    const glintCount = cfg.lowPower ? 70 : 150;
+    const glintGeo = new THREE.BufferGeometry();
+    const glintPos = new Float32Array(glintCount * 3);
+    for (let g = 0; g < glintCount; g++) {
+      const ang = seededRandom(g * 17.3 + 5) * Math.PI * 2;
+      const rad = 6 + seededRandom(g * 29.1 + 9) * 82;
+      glintPos[g * 3] = Math.cos(ang) * rad;
+      glintPos[g * 3 + 1] = -0.26;
+      glintPos[g * 3 + 2] = Math.sin(ang) * rad;
+    }
+    glintGeo.setAttribute('position', new THREE.BufferAttribute(glintPos, 3));
+    waterGlintPoints = new THREE.Points(
+      glintGeo,
+      new THREE.PointsMaterial({
+        color: 0xfef9c3,
+        size: 0.45,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+    scene.add(waterGlintPoints);
+
     // 高空立體海鷗群（嚴格限制於 y = 10.0 ~ 13.5，高於所有地標與橋梁，絕不穿模）
     for (let g = 0; g < 7; g++) {
-      const bird = createDetailedSeagull();
-      scene.add(bird.mesh);
-      persistentAnimations.push({
+      const birdRoot = new THREE.Group();
+      const birdFallback = createDetailedSeagull();
+      birdRoot.add(birdFallback.mesh);
+      scene.add(birdRoot);
+      const animObj = {
         type: 'seagull',
-        mesh: bird.mesh,
-        leftWing: bird.leftWing,
-        rightWing: bird.rightWing,
+        mesh: birdRoot,
+        leftWing: birdFallback.leftWing,
+        rightWing: birdFallback.rightWing,
         radius: 10.5 + (g % 3) * 6.5,
         height: 10.2 + (g % 3) * 1.6,
         speed: 0.28 + (g % 2) * 0.09,
         phase: (g / 7) * Math.PI * 2
-      });
+      };
+      persistentAnimations.push(animObj);
+      attachGLBPropToContainer('prop_seagull', birdRoot, birdFallback.mesh, 1.25, animObj);
     }
 
     // 3 顆高空熱氣球（高度 y = 13.8 ~ 16.8，遠高於地標並低於雲層，絕不穿模）
@@ -1358,16 +1431,21 @@
       [0xd8b4fe, 0xfdba74]  // 薰衣草紫 + 蜜桃橘
     ];
     for (let b = 0; b < 3; b++) {
-      const balloon = createSkyHotAirBalloon(balloonPalettes[b][0], balloonPalettes[b][1]);
-      scene.add(balloon);
+      const balloonRoot = new THREE.Group();
+      const balloonFallback = createSkyHotAirBalloon(balloonPalettes[b][0], balloonPalettes[b][1]);
+      balloonRoot.add(balloonFallback);
+      scene.add(balloonRoot);
       persistentAnimations.push({
         type: 'sky_balloon',
-        mesh: balloon,
+        mesh: balloonRoot,
         radius: 11.0 + b * 5.8,
         baseY: 10.5 + b * 1.25,
         speed: (b % 2 === 0 ? 0.065 : -0.055),
         phase: (b / 3) * Math.PI * 2
       });
+      if (b === 0) {
+        attachGLBPropToContainer('prop_balloon', balloonRoot, balloonFallback, 1.18, null);
+      }
     }
   }
 
@@ -1765,25 +1843,31 @@
     lagoonMesh.position.y = -0.34;
     group.add(lagoonMesh);
 
-    // 3. 海岸白色呼吸浪花線
-    const foamGeo = new THREE.RingGeometry(beachR * 0.99, beachR * 1.09, segs);
-    const fPos = foamGeo.attributes.position;
-    for (let i = 0; i < fPos.count; i++) {
-      const fx = fPos.getX(i);
-      const fy = fPos.getY(i);
-      const ang = Math.atan2(fy, fx);
-      const wave = 1.0 + Math.sin(ang * 3 + seed * 1.7) * 0.05 + Math.cos(ang * 5 - seed * 2.3) * 0.028;
-      fPos.setX(i, fx * wave);
-      fPos.setY(i, fy * wave);
+    // 3. 海浪特效 2.0：海岸雙層交錯推湧拍岸浪花 (Shoreline Surf)
+    for (let fLayer = 0; fLayer < 2; fLayer++) {
+      const foamGeo = new THREE.RingGeometry(beachR * 0.98, beachR * 1.11, segs);
+      const fPos = foamGeo.attributes.position;
+      for (let i = 0; i < fPos.count; i++) {
+        const fx = fPos.getX(i);
+        const fy = fPos.getY(i);
+        const ang = Math.atan2(fy, fx);
+        const wave = 1.0 + Math.sin(ang * 3 + seed * 1.7) * 0.05 + Math.cos(ang * 5 - seed * 2.3) * 0.028;
+        fPos.setX(i, fx * wave);
+        fPos.setY(i, fy * wave);
+      }
+      const foamMat = new THREE.MeshBasicMaterial({
+        color: fLayer === 0 ? 0xffffff : 0xbae6fd,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.75,
+        depthWrite: false
+      });
+      const foamMesh = new THREE.Mesh(foamGeo, foamMat);
+      foamMesh.rotation.x = -Math.PI / 2;
+      foamMesh.position.y = -0.25 + fLayer * 0.015;
+      group.add(foamMesh);
+      islandAnimations.push({ type: 'surf_wave', mesh: foamMesh, phase: seed + fLayer * Math.PI });
     }
-    const foamMesh = new THREE.Mesh(
-      foamGeo,
-      new THREE.MeshBasicMaterial({ color: 0xe0f2fe, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
-    );
-    foamMesh.rotation.x = -Math.PI / 2;
-    foamMesh.position.y = -0.25;
-    group.add(foamMesh);
-    islandAnimations.push({ type: 'foam', mesh: foamMesh, phase: seed });
 
     // 4. 暖陽金沙灘斜坡（含 sRGB 手繪顆粒漸層貼圖，不再泛白）
     const sandTex = createProceduralSkinTexture('sand_v11', '#facc15', '#d97706', 18);
@@ -2113,7 +2197,10 @@
     const dist = Math.hypot(dx, dz);
     if (dist < 2.6) return;
 
-    const boat = createDetailedFerryBoat(boatColorHex);
+    const boat = new THREE.Group();
+    const ferryFallback = createDetailedFerryBoat(boatColorHex);
+    boat.add(ferryFallback);
+    attachGLBPropToContainer('prop_ferry', boat, ferryFallback, 1.05, null);
     const ux = dx / dist;
     const uz = dz / dist;
     const pad = 1.22;
@@ -2349,20 +2436,208 @@
     return group;
   }
 
-  function createVictoryFlag() {
+  // =========================================================================
+  // 站點通關旗幟升級：金頂雙色旗桿 + 隨風波浪飄揚三角錦旗 + 立體金星 + 地面光環
+  // =========================================================================
+  function createVictoryFlag(phaseOffset) {
     const flagGroup = new THREE.Group();
-    const pole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.05, 2.0, 6),
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc })
+
+    // 金色頂珠與雙色旗桿
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4, metalness: 0.3 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.5 });
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.052, 2.25, 10), poleMat);
+    pole.position.y = 1.12;
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), goldMat);
+    finial.position.y = 2.28;
+    flagGroup.add(pole, finial);
+
+    // 多段細分三角錦旗網格（旗面頂點隨時間產生自然波浪飄動）
+    const segX = 10, segY = 4;
+    const flagW = 1.05, flagH = 0.58;
+    const verts = [];
+    const baseVerts = [];
+    const colors = [];
+    const indices = [];
+
+    for (let ix = 0; ix <= segX; ix++) {
+      const u = ix / segX; // 0(旗桿側) -> 1(旗尾尖端)
+      const x = 0.05 + u * flagW;
+      const taper = 1.0 - u * 0.72; // 漸收成皇家三角燕尾旗
+      for (let iy = 0; iy <= segY; iy++) {
+        const v = (iy / segY) - 0.5; // -0.5 ~ 0.5
+        const y = 1.88 + v * flagH * taper;
+        verts.push(x, y, 0);
+        baseVerts.push(x, y, 0);
+
+        // 紅金雙色滾邊漸層
+        const isBorder = (iy === 0 || iy === segY || u > 0.82);
+        if (isBorder) {
+          colors.push(0.96, 0.25, 0.37); // 皇家緋紅滾邊
+        } else {
+          colors.push(0.98, 0.80, 0.08); // 榮耀金黃旗面
+        }
+      }
+    }
+    for (let ix = 0; ix < segX; ix++) {
+      for (let iy = 0; iy < segY; iy++) {
+        const a = ix * (segY + 1) + iy;
+        const b = (ix + 1) * (segY + 1) + iy;
+        const c = (ix + 1) * (segY + 1) + (iy + 1);
+        const d = ix * (segY + 1) + (iy + 1);
+        indices.push(a, b, c, a, c, d);
+      }
+    }
+
+    const bannerGeo = new THREE.BufferGeometry();
+    bannerGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    bannerGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    bannerGeo.setIndex(indices);
+    bannerGeo.computeVertexNormals();
+
+    const bannerMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.32,
+      roughness: 0.55,
+      side: THREE.DoubleSide
+    });
+    const bannerMesh = new THREE.Mesh(bannerGeo, bannerMat);
+    flagGroup.add(bannerMesh);
+
+    // 旗桿頂端漂浮小金星徽章
+    const starBadge = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), goldMat);
+    starBadge.position.set(0.38, 1.88, 0.06);
+    flagGroup.add(starBadge);
+
+    // 地面通關金色光環波紋
+    const baseRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.18, 0.34, 18),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
     );
-    pole.position.y = 1.0;
-    const banner = new THREE.Mesh(
-      new THREE.BoxGeometry(0.85, 0.48, 0.07),
-      new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 0.45 })
-    );
-    banner.position.set(0.42, 1.72, 0);
-    flagGroup.add(pole, banner);
+    baseRing.rotation.x = -Math.PI / 2;
+    baseRing.position.y = 0.16;
+    flagGroup.add(baseRing);
+
+    wavingFlags.push({
+      mesh: bannerMesh,
+      baseVerts: baseVerts,
+      starBadge: starBadge,
+      baseRing: baseRing,
+      phase: phaseOffset || 0
+    });
+
     return flagGroup;
+  }
+
+  // =========================================================================
+  // 整座主題島過關獎勵：升起「冠軍獎盃紀念柱＋主題極光光束」
+  // =========================================================================
+  function buildIslandMasteryReward(islandGroup, islData) {
+    const rewardGroup = new THREE.Group();
+    const topY = getIslandTerrainHeight(0, 0, islData.landRadius, islData.seed);
+    rewardGroup.position.set(0, topY + 0.05, 0);
+
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.65,
+      roughness: 0.25,
+      metalness: 0.6
+    });
+
+    // 若非榮耀主島（中央已有主紀念碑），在島心或高處升起旋轉黃金冠軍星冕
+    if (islData.id !== 'review') {
+      const crown = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.11, 10, 20), goldMat);
+      crown.rotation.x = Math.PI / 2;
+      crown.position.y = 3.95;
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), goldMat);
+      gem.position.y = 4.35;
+      rewardGroup.add(crown, gem);
+      islandRewardBeacons.push({ crown: crown, gem: gem, phase: islData.seed });
+    }
+
+    // 柔和半透明極光祝賀光柱（夜晚與黃昏特別夢幻）
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: islData.cfg.grassColor,
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 1.35, 14.0, 16, 1, true), beamMat);
+    beam.position.y = 7.0;
+    rewardGroup.add(beam);
+
+    islandGroup.add(rewardGroup);
+  }
+
+  // =========================================================================
+  // 全部島嶼過關終極獎勵：跨海七彩立體彩虹橋 + 主島環繞慶典煙火秀
+  // =========================================================================
+  function buildGrandAllClearCelebration(extentRadius) {
+    const celGroup = new THREE.Group();
+    const rainbowR = Math.max(22, extentRadius * 0.92);
+    const rainbowColors = [0xef4444, 0xf97316, 0xfacc15, 0x22c55e, 0x38bdf8, 0x8b5cf6];
+
+    // 1. 橫跨群島上空的立體七彩彩虹拱橋
+    const rainbowPivot = new THREE.Group();
+    rainbowColors.forEach(function(colHex, idx) {
+      const tubeR = 0.24;
+      const arcR = rainbowR - idx * 0.42;
+      const arc = new THREE.Mesh(
+        new THREE.TorusGeometry(arcR, tubeR, 8, 48, Math.PI),
+        new THREE.MeshBasicMaterial({
+          color: colHex,
+          transparent: true,
+          opacity: 0.52,
+          depthWrite: false
+        })
+      );
+      rainbowPivot.add(arc);
+    });
+    rainbowPivot.position.set(0, -0.5, -4.0);
+    rainbowPivot.rotation.y = 0.22;
+    celGroup.add(rainbowPivot);
+
+    // 2. 中央榮耀主島上空 4 組循環施放的低多邊形彩色煙火
+    const fwColors = [0xf43f5e, 0xfacc15, 0x38bdf8, 0xc084fc];
+    for (let f = 0; f < 4; f++) {
+      const fwPivot = new THREE.Group();
+      const ang = (f / 4) * Math.PI * 2 + 0.4;
+      fwPivot.position.set(Math.cos(ang) * 7.5, 9.5 + (f % 2) * 2.2, Math.sin(ang) * 7.5);
+      const sparks = [];
+      const sparkMat = new THREE.MeshBasicMaterial({
+        color: fwColors[f],
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      for (let p = 0; p < 14; p++) {
+        const phi = Math.acos(1 - 2 * ((p + 0.5) / 14));
+        const theta = Math.PI * (1 + Math.sqrt(5)) * p;
+        const dir = new THREE.Vector3(
+          Math.sin(phi) * Math.cos(theta),
+          Math.cos(phi),
+          Math.sin(phi) * Math.sin(theta)
+        );
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), sparkMat);
+        fwPivot.add(dot);
+        sparks.push({ mesh: dot, dir: dir });
+      }
+      celGroup.add(fwPivot);
+      grandCelebrationItems.push({
+        type: 'firework',
+        pivot: fwPivot,
+        sparks: sparks,
+        mat: sparkMat,
+        phase: f * 0.65
+      });
+    }
+
+    scene.add(celGroup);
+    dynamicWorldMeshes.push(celGroup);
   }
 
   // =========================================================================
@@ -2387,6 +2662,11 @@
     nightGlowMaterials.length = 0;
     nightHaloMeshes.length = 0;
     islandNightLights.length = 0;
+    wavingFlags.length = 0;
+    islandRewardBeacons.length = 0;
+    grandCelebrationItems.length = 0;
+    dynamicWakeRings.forEach(function(wr) { if (wr.mesh && wr.mesh.parent) wr.mesh.parent.remove(wr.mesh); });
+    dynamicWakeRings.length = 0;
     spatialRegistry.islands.length = 0;
     spatialRegistry.bridges.length = 0;
     selectedStationIndex = -1;
@@ -2573,7 +2853,8 @@
         }
 
         if (isCompleted) {
-          const flag = createVictoryFlag();
+          isl.completedCount = (isl.completedCount || 0) + 1;
+          const flag = createVictoryFlag(stationIdx * 0.9);
           flag.position.set(0.95, 0.16, 0.72);
           stationGroup.add(flag);
         }
@@ -2642,14 +2923,40 @@
         isl.bannerDiv = bannerDiv;
       }
 
+      // 檢查整座主題島是否全部關卡過關 -> 升起冠軍皇冠與極光光柱，並更新大招牌徽章
+      const isIslandMastered = (isl.units.length > 0 && (isl.completedCount || 0) >= isl.units.length);
+      isl.isMastered = isIslandMastered;
+      if (isIslandMastered) {
+        buildIslandMasteryReward(islandGroup, isl);
+        if (isl.bannerDiv) {
+          isl.bannerDiv.style.borderColor = '#facc15';
+          isl.bannerDiv.style.boxShadow = '0 0 18px rgba(250, 204, 21, 0.75)';
+          isl.bannerDiv.innerHTML = '👑 ' + isl.cfg.name + ' <span style="color:#fde047;font-size:11px;">(全制霸!)</span>';
+        }
+      }
+
       themeIslands.push(isl);
     });
+
+    // 檢查是否全部島嶼過關（全冊制霸大獎：七彩彩虹橋 + 慶典煙火秀）
+    const totalStationsAll = stationEntries.length;
+    const totalCompletedAll = stationEntries.filter(function(st) {
+      return st.tagDiv && st.tagDiv.classList.contains('stamped');
+    }).length;
+    if (totalStationsAll > 0 && totalCompletedAll >= totalStationsAll) {
+      buildGrandAllClearCelebration(maxExtent);
+    }
 
     // 外圍深海雙帆觀光帆船（嚴格巡航於安全深海帶，絕不穿模）
     const safeOrbitR = maxExtent + 6.8;
     const sailColors = [0xf43f5e, 0xfbbf24];
     for (let s = 0; s < 2; s++) {
-      const boat = createDetailedSailboat(sailColors[s]);
+      const boat = new THREE.Group();
+      const sailFallback = createDetailedSailboat(sailColors[s]);
+      boat.add(sailFallback);
+      if (s === 0) {
+        attachGLBPropToContainer('prop_sailboat', boat, sailFallback, 1.12, null);
+      }
       scene.add(boat);
       dynamicWorldMeshes.push(boat);
       islandAnimations.push({
@@ -3072,9 +3379,14 @@
       item.mesh.position.y = item.baseY + Math.sin(elapsed * 2 + item.phase) * 0.14;
     } else if (item.type === 'spinY') {
       item.mesh.rotation.y += 0.012 * (item.speed || 1);
-    } else if (item.type === 'foam') {
-      const s = 1 + Math.sin(elapsed * 2.0 + item.phase) * 0.03;
-      item.mesh.scale.set(s, s, 1);
+    } else if (item.type === 'foam' || item.type === 'surf_wave') {
+      // 海岸推湧拍岸浪花：週期性向岸內推湧並淡出消散
+      const cycle = ((elapsed * 0.55 + item.phase * 0.35) % 1);
+      const scaleVal = 1.03 - cycle * 0.055;
+      item.mesh.scale.set(scaleVal, scaleVal, 1);
+      if (item.mesh.material) {
+        item.mesh.material.opacity = Math.sin(cycle * Math.PI) * 0.82;
+      }
     } else if (item.type === 'cloud') {
       item.mesh.position.x += item.speed * 0.012;
       if (item.mesh.position.x > 46) item.mesh.position.x = -46;
@@ -3110,8 +3422,13 @@
       item.mesh.rotation.y = Math.atan2(vx, vz);
       const glideCycle = Math.sin(elapsed * 0.8 + item.phase);
       const flap = glideCycle > -0.2 ? Math.sin(elapsed * 6.5 + item.phase) * 0.42 : 0.08;
-      item.leftWing.rotation.z = flap;
-      item.rightWing.rotation.z = -flap;
+      if (item.glbLeftWing && item.glbRightWing) {
+        item.glbLeftWing.rotation.z = flap;
+        item.glbRightWing.rotation.z = -flap;
+      } else {
+        item.leftWing.rotation.z = flap;
+        item.rightWing.rotation.z = -flap;
+      }
     } else if (item.type === 'sky_balloon') {
       const a = elapsed * item.speed + item.phase;
       const bx = Math.cos(a) * item.radius;
@@ -3163,16 +3480,48 @@
     const cfg = getDeviceTier();
     const isRainy = currentWeatherMode === 'rainy';
 
+    // 海浪特效 2.0：雙層交錯湧浪 + 浪峰碎浪白沫頂點色動態著色
     if (oceanMesh && oceanBasePositions && !cfg.lowPower) {
       const pos = oceanMesh.geometry.attributes.position;
-      const amp = isRainy ? 0.20 : 0.10;
-      const spd = isRainy ? 2.1 : 1.3;
+      const colAttr = oceanMesh.geometry.attributes.color;
+      const amp = isRainy ? 0.24 : 0.13;
+      const spd = isRainy ? 2.2 : 1.4;
+      const isNightNow = currentNightFactor >= 0.7;
+      // 基礎深海色隨日夜切換
+      const baseR = isNightNow ? 0.03 : 0.03;
+      const baseG = isNightNow ? 0.18 : 0.56;
+      const baseB = isNightNow ? 0.30 : 0.70;
+
       for (let i = 0; i < pos.count; i++) {
         const bx = oceanBasePositions[i * 3];
         const bz = oceanBasePositions[i * 3 + 2];
-        pos.setY(i, Math.sin(bx * 0.22 + elapsed * spd) * amp + Math.cos(bz * 0.22 + elapsed * (spd * 0.8)) * amp);
+        const w1 = Math.sin(bx * 0.20 + bz * 0.12 + elapsed * spd);
+        const w2 = Math.cos(bz * 0.24 - bx * 0.14 + elapsed * (spd * 0.85));
+        const wy = (w1 * 0.6 + w2 * 0.4) * amp;
+        pos.setY(i, wy);
+
+        if (colAttr) {
+          // 浪峰高處浮現青白碎浪泡沫高光
+          const crest = Math.max(0, (wy / amp - 0.38) / 0.62);
+          const foamMix = crest * crest * (isNightNow ? 0.42 : 0.68);
+          colAttr.setXYZ(
+            i,
+            baseR + (0.94 - baseR) * foamMix,
+            baseG + (0.98 - baseG) * foamMix,
+            baseB + (1.00 - baseB) * foamMix
+          );
+        }
       }
       pos.needsUpdate = true;
+      if (colAttr) colAttr.needsUpdate = true;
+    }
+
+    // 海面陽光/月光閃爍星芒呼吸
+    if (waterGlintPoints && waterGlintPoints.material) {
+      waterGlintPoints.visible = !isRainy;
+      waterGlintPoints.material.color.setHex(currentNightFactor >= 0.6 ? 0xbae6fd : 0xfef9c3);
+      waterGlintPoints.material.opacity = 0.35 + Math.sin(elapsed * 3.2) * 0.25;
+      waterGlintPoints.rotation.y = elapsed * 0.015;
     }
 
     if (isRainy && rainSystem && rainVelocities) {
@@ -3292,6 +3641,88 @@
         }
       });
     }
+
+    // 隨風飄揚皇家三角錦旗波浪更新
+    if (wavingFlags.length) {
+      wavingFlags.forEach(function(wf) {
+        const pos = wf.mesh.geometry.attributes.position;
+        const bv = wf.baseVerts;
+        for (let vi = 0; vi < pos.count; vi++) {
+          const bx = bv[vi * 3];
+          const by = bv[vi * 3 + 1];
+          const distFromPole = Math.max(0, bx - 0.05);
+          const flutter = Math.sin(distFromPole * 7.5 - elapsed * 6.2 + wf.phase) * (0.14 * distFromPole);
+          const lift = Math.cos(distFromPole * 5.0 - elapsed * 4.5 + wf.phase) * (0.04 * distFromPole);
+          pos.setXYZ(vi, bx, by + lift, flutter);
+        }
+        pos.needsUpdate = true;
+        if (wf.starBadge) {
+          wf.starBadge.rotation.y = elapsed * 2.4 + wf.phase;
+          wf.starBadge.position.z = 0.06 + Math.sin(0.35 * 7.5 - elapsed * 6.2 + wf.phase) * 0.05;
+        }
+        if (wf.baseRing) {
+          const pulse = 1 + Math.sin(elapsed * 3.0 + wf.phase) * 0.14;
+          wf.baseRing.scale.set(pulse, pulse, 1);
+        }
+      });
+    }
+
+    // 船隻與鯨魚動態擴散水波環 (Dynamic Wake Ripples)
+    wakeSpawnTimer += 0.016;
+    if (wakeSpawnTimer >= 0.48 && !cfg.lowPower) {
+      wakeSpawnTimer = 0;
+      islandAnimations.forEach(function(item) {
+        if ((item.type === 'ferry' || item.type === 'sailboat' || (item.type === 'whale' && item.mesh.position.y > -0.35)) && dynamicWakeRings.length < 28) {
+          const rMesh = new THREE.Mesh(
+            new THREE.RingGeometry(0.28, 0.42, 16),
+            new THREE.MeshBasicMaterial({ color: 0xe0f2fe, side: THREE.DoubleSide, transparent: true, opacity: 0.65, depthWrite: false })
+          );
+          rMesh.rotation.x = -Math.PI / 2;
+          rMesh.position.set(item.mesh.position.x, -0.34, item.mesh.position.z);
+          scene.add(rMesh);
+          dynamicWakeRings.push({ mesh: rMesh, age: 0, maxAge: 1.65 });
+        }
+      });
+    }
+    for (let wi = dynamicWakeRings.length - 1; wi >= 0; wi--) {
+      const wr = dynamicWakeRings[wi];
+      wr.age += 0.016;
+      if (wr.age >= wr.maxAge) {
+        scene.remove(wr.mesh);
+        dynamicWakeRings.splice(wi, 1);
+      } else {
+        const p = wr.age / wr.maxAge;
+        const sc = 1.0 + p * 3.2;
+        wr.mesh.scale.set(sc, sc, 1);
+        wr.mesh.material.opacity = (1 - p) * 0.58;
+      }
+    }
+
+    // 整座島嶼制霸冠軍皇冠旋轉動畫
+    islandRewardBeacons.forEach(function(rb) {
+      rb.crown.rotation.z = elapsed * 1.4 + rb.phase;
+      rb.gem.rotation.y = -elapsed * 2.2;
+      rb.gem.position.y = 4.35 + Math.sin(elapsed * 2.5 + rb.phase) * 0.14;
+    });
+
+    // 全島通關煙火循環施放動畫
+    grandCelebrationItems.forEach(function(ce) {
+      if (ce.type === 'firework') {
+        const cycle = (elapsed * 0.55 + ce.phase) % 1;
+        const radius = cycle * 3.4;
+        const dropY = -cycle * cycle * 1.3;
+        ce.mat.opacity = Math.sin(cycle * Math.PI) * 0.95;
+        ce.sparks.forEach(function(sp) {
+          sp.mesh.position.set(
+            sp.dir.x * radius,
+            sp.dir.y * radius + dropY,
+            sp.dir.z * radius
+          );
+          const sc = 1.1 - cycle * 0.6;
+          sp.mesh.scale.setScalar(Math.max(0.2, sc));
+        });
+      }
+    });
 
     // 動態景深霧氣連動：聚焦島嶼或拉近鏡頭時微妙增強遠方薄霧，讓主角島嶼更立體跳脫
     if (scene && scene.fog && camera) {
