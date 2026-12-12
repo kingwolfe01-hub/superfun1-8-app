@@ -1,4 +1,4 @@
-// js/world-3d-engine.js (v21 - 支援載入外部精細 .glb 動態道具與載具 prop_balloon/prop_sailboat/prop_ferry/prop_seagull + 保留程式備援)
+// js/world-3d-engine.js (v22 - 3顆熱氣球與2艘帆船全套用GLB與獨立皮膚 + 全物件手繪皮膚一致性補齊 + 嚴格100分滿分升旗制 + 地面向空擴散光束與日夜雙模式慶典)
 (function() {
   let scene, camera, renderer, labelRenderer, controls;
   let sunLight, ambientLight, hemiLight, sunMesh, moonMesh, starPoints, celestialPivot, skyDomeMesh;
@@ -86,8 +86,8 @@
     prop_seagull: 'assets/models/prop_seagull.glb'
   };
 
-  // 將精細 .glb 道具掛載至容器（載入成功後自動隱藏備援幾何，並綁定海鷗拍翅節點）
-  function attachGLBPropToContainer(propKey, container, fallbackGroup, scaleVal, animEntry) {
+  // 將精細 .glb 道具掛載至容器（支援每顆氣球/每艘帆船獨立材質色調變化，確保全部載入不遺漏）
+  function attachGLBPropToContainer(propKey, container, fallbackGroup, scaleVal, animEntry, tintHexList) {
     const url = LANDMARK_GLB_FILES[propKey];
     if (!url) return;
     loadGLBTemplate(url, function(tpl) {
@@ -96,10 +96,17 @@
       }
       const clone = tpl.clone(true);
       clone.scale.setScalar(scaleVal || 1.0);
+      let meshIdx = 0;
       clone.traverse(function(c) {
         if (c.isMesh) {
           c.castShadow = true;
           c.receiveShadow = true;
+          if (c.material && Array.isArray(tintHexList) && tintHexList.length > 0) {
+            c.material = c.material.clone();
+            const tintCol = new THREE.Color(tintHexList[meshIdx % tintHexList.length]);
+            c.material.color.lerp(tintCol, 0.55);
+          }
+          meshIdx++;
         }
         if (animEntry && c.name === 'LeftWing') animEntry.glbLeftWing = c;
         if (animEntry && c.name === 'RightWing') animEntry.glbRightWing = c;
@@ -270,6 +277,51 @@
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
     proceduralTextureCache[key] = tex;
+    return tex;
+  }
+
+
+  function createWoodPlankSkinTexture() {
+    if (proceduralTextureCache['wood_plank_v22']) return proceduralTextureCache['wood_plank_v22'];
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(0, 0, size, size);
+    const planks = 6;
+    const pw = size / planks;
+    for (let p = 0; p < planks; p++) {
+      ctx.fillStyle = p % 2 === 0 ? '#b45309' : '#92400e';
+      ctx.fillRect(p * pw + 2, 0, pw - 4, size);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    if (typeof THREE.sRGBEncoding !== 'undefined') tex.encoding = THREE.sRGBEncoding;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    proceduralTextureCache['wood_plank_v22'] = tex;
+    return tex;
+  }
+
+  function createStripedParasolTexture() {
+    if (proceduralTextureCache['parasol_stripe_v22']) return proceduralTextureCache['parasol_stripe_v22'];
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const stripes = 8;
+    const sw = size / stripes;
+    for (let s = 0; s < stripes; s++) {
+      ctx.fillStyle = s % 2 === 0 ? '#f43f5e' : '#fffbeb';
+      ctx.fillRect(s * sw, 0, sw, size);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    if (typeof THREE.sRGBEncoding !== 'undefined') tex.encoding = THREE.sRGBEncoding;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    proceduralTextureCache['parasol_stripe_v22'] = tex;
     return tex;
   }
 
@@ -1245,8 +1297,10 @@
     });
     tryBindOptionalSkinTexture(bodyMat, 'assets/textures/whale_skin.jpg');
 
+    const whaleFinTex = createProceduralSkinTexture('whale_fin_v22', '#93c5fd', '#2563eb', 14);
     const finMat = new THREE.MeshStandardMaterial({
-      color: 0x60a5fa,
+      color: 0xffffff,
+      map: whaleFinTex,
       emissive: 0x3b82f6,
       emissiveIntensity: 0.06,
       roughness: 0.92,
@@ -1443,9 +1497,12 @@
         speed: (b % 2 === 0 ? 0.065 : -0.055),
         phase: (b / 3) * Math.PI * 2
       });
-      if (b === 0) {
-        attachGLBPropToContainer('prop_balloon', balloonRoot, balloonFallback, 1.18, null);
-      }
+      const balloonTints = [
+        null,                    // 第 1 顆：原版草莓牛奶粉＋奶油黃條紋
+        [0x7dd3fc, 0xfff8fa],    // 第 2 顆：蘇打天空藍＋棉花糖白
+        [0xd8b4fe, 0xfdba74]     // 第 3 顆：薰衣草紫＋蜜桃橘
+      ];
+      attachGLBPropToContainer('prop_balloon', balloonRoot, balloonFallback, 1.18, null, balloonTints[b]);
     }
   }
 
@@ -1955,7 +2012,7 @@
     const ex = Math.cos(facingAngle) * endR;
     const ez = Math.sin(facingAngle) * endR;
 
-    const woodMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x64748b : 0x92400e, roughness: 0.88, flatShading: true });
+    const woodMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x64748b : 0xffffff, map: isDimmed ? null : createWoodPlankSkinTexture(), roughness: 0.88, flatShading: false });
     const postMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x475569 : 0x78350f, roughness: 0.9, flatShading: true });
 
     const deckPivot = new THREE.Group();
@@ -2037,7 +2094,7 @@
     bridgeGroup.rotation.y = -ang + Math.PI / 2;
 
     const plankCount = Math.max(8, Math.floor(span / 0.55));
-    const woodMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x64748b : 0x92400e, roughness: 0.85, flatShading: true });
+    const woodMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x64748b : 0xffffff, map: isDimmed ? null : createWoodPlankSkinTexture(), roughness: 0.85, flatShading: false });
     const railMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x94a3b8 : 0xd6d3d1, roughness: 0.75, flatShading: true });
 
     for (let i = 0; i <= plankCount; i++) {
@@ -2382,8 +2439,8 @@
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 5), trunkMat);
       pole.position.y = 0.36;
       const top = new THREE.Mesh(
-        new THREE.ConeGeometry(0.45, 0.22, 8),
-        new THREE.MeshStandardMaterial({ color: isDimmed ? 0x94a3b8 : 0xf43f5e, flatShading: true })
+        new THREE.SphereGeometry(0.46, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.45),
+        new THREE.MeshStandardMaterial({ color: isDimmed ? 0x94a3b8 : 0xffffff, map: isDimmed ? null : createStripedParasolTexture(), roughness: 0.88, flatShading: false })
       );
       top.position.y = 0.72;
       umb.add(pole, top);
@@ -2529,45 +2586,98 @@
     return flagGroup;
   }
 
+  // 建立垂直漸層淡出光束貼圖（底部地面光源聚光亮起 -> 向上擴散至高空自然淡出為 0）
+  function createUpwardBeamAlphaTexture() {
+    if (proceduralTextureCache['beam_alpha_v22']) return proceduralTextureCache['beam_alpha_v22'];
+    const w = 64, h = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    // Canvas y=0 對應圓錐頂端（高空，透明淡出），y=h 對應圓錐底部（地面聚光點，明亮）
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0.00, 'rgba(255, 255, 255, 0.0)');
+    grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.28)');
+    grad.addColorStop(0.82, 'rgba(255, 255, 255, 0.85)');
+    grad.addColorStop(1.00, 'rgba(255, 255, 255, 1.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    proceduralTextureCache['beam_alpha_v22'] = tex;
+    return tex;
+  }
+
   // =========================================================================
-  // 整座主題島過關獎勵：升起「冠軍獎盃紀念柱＋主題極光光束」
+  // 整座主題島 100 分制霸獎勵：
+  // 1. 白天／夜晚皆可見的「地面實體冠軍獎盃座＋漂浮旋轉金冠」
+  // 2. 由地面小光點 (r=0.22) 向上閃射擴散至天空 (r=2.8) 的雙層極光光束（白天自動隱藏，黃昏與夜晚漸亮）
   // =========================================================================
   function buildIslandMasteryReward(islandGroup, islData) {
     const rewardGroup = new THREE.Group();
     const topY = getIslandTerrainHeight(0, 0, islData.landRadius, islData.seed);
-    rewardGroup.position.set(0, topY + 0.05, 0);
+    rewardGroup.position.set(0, topY + 0.04, 0);
 
     const goldMat = new THREE.MeshStandardMaterial({
       color: 0xfef08a,
       emissive: 0xf59e0b,
-      emissiveIntensity: 0.65,
+      emissiveIntensity: 0.45,
       roughness: 0.25,
-      metalness: 0.6
+      metalness: 0.65
     });
 
-    // 若非榮耀主島（中央已有主紀念碑），在島心或高處升起旋轉黃金冠軍星冕
-    if (islData.id !== 'review') {
-      const crown = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.11, 10, 20), goldMat);
-      crown.rotation.x = Math.PI / 2;
-      crown.position.y = 3.95;
-      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), goldMat);
-      gem.position.y = 4.35;
-      rewardGroup.add(crown, gem);
-      islandRewardBeacons.push({ crown: crown, gem: gem, phase: islData.seed });
-    }
+    // 地面大理石冠軍底座與小光環（白天實體地標，穩穩扎根於島心）
+    const plinth = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.48, 0.62, 0.24, 16),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5, metalness: 0.1 })
+    );
+    plinth.position.y = 0.12;
+    plinth.castShadow = true;
+    rewardGroup.add(plinth);
 
-    // 柔和半透明極光祝賀光柱（夜晚與黃昏特別夢幻）
-    const beamMat = new THREE.MeshBasicMaterial({
+    const crown = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.10, 10, 20), goldMat);
+    crown.rotation.x = Math.PI / 2;
+    crown.position.y = islData.id === 'review' ? 4.45 : 3.85;
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.30, 0), goldMat);
+    gem.position.y = crown.position.y + 0.42;
+    rewardGroup.add(crown, gem);
+
+    // 由地面小光點 (bottom radius = 0.20) 向天空擴散 (top radius = 2.85) 的雙層極光光束
+    const beamAlpha = createUpwardBeamAlphaTexture();
+    const outerBeamMat = new THREE.MeshBasicMaterial({
       color: islData.cfg.grassColor,
+      alphaMap: beamAlpha,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0, // 由日夜系統動態控制：白天為 0（不突兀），黃昏與夜晚漸亮
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 1.35, 14.0, 16, 1, true), beamMat);
-    beam.position.y = 7.0;
-    rewardGroup.add(beam);
+    const outerBeam = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 0.20, 16.5, 22, 1, true), outerBeamMat);
+    outerBeam.position.y = 8.35;
+
+    const innerBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xfef9c3,
+      alphaMap: beamAlpha,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const innerBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.10, 14.5, 16, 1, true), innerBeamMat);
+    innerBeam.position.y = 7.35;
+
+    rewardGroup.add(outerBeam, innerBeam);
+    islandRewardBeacons.push({
+      crown: crown,
+      gem: gem,
+      baseCrownY: crown.position.y,
+      outerBeamMat: outerBeamMat,
+      innerBeamMat: innerBeamMat,
+      phase: islData.seed
+    });
 
     islandGroup.add(rewardGroup);
   }
@@ -2796,9 +2906,32 @@
         const isMatch = checkUnitMatchesFilter(unit, filter);
         const isDimmed = !isMatch;
         const unitProg = (progressMap && progressMap[unit.id]) ? progressMap[unit.id] : {};
-        const doneCount = Object.values(unitProg).filter(function(v) { return v && v.completed; }).length;
-        const totalMissions = typeof getAvailableMissionsForUnit === 'function' ? getAvailableMissionsForUnit(unit).length : 1;
-        const isCompleted = totalMissions > 0 && doneCount >= totalMissions;
+        const availableMissions = typeof getAvailableMissionsForUnit === 'function' ? getAvailableMissionsForUnit(unit) : [];
+        const totalMissions = availableMissions.length > 0 ? availableMissions.length : 1;
+        // 嚴格 100 分滿分制霸判定：逐一檢查該站每個任務是否都取得 100 分
+        let perfectCount = 0;
+        if (availableMissions.length > 0) {
+          availableMissions.forEach(function(m) {
+            const mKey = (typeof m === 'string') ? m : (m.id || m.mode || m.key);
+            const rec = mKey ? unitProg[mKey] : null;
+            if (rec) {
+              const bestVal = Math.max(
+                Number(rec.score || 0),
+                Number(rec.bestScore || 0),
+                Number(rec.accuracy || 0)
+              );
+              if (bestVal >= 100) perfectCount++;
+            }
+          });
+        } else {
+          Object.values(unitProg).forEach(function(rec) {
+            if (rec) {
+              const bestVal = Math.max(Number(rec.score || 0), Number(rec.bestScore || 0), Number(rec.accuracy || 0));
+              if (bestVal >= 100) perfectCount++;
+            }
+          });
+        }
+        const isCompleted = totalMissions > 0 && perfectCount >= totalMissions;
 
         let lx = 0, lz = 0;
         if (uLen > 1) {
@@ -2867,7 +3000,7 @@
         tagDiv.style.transition = 'transform 0.22s ease, opacity 0.22s ease';
         const prefix = catTagPrefixMap[unit.category] || '';
         const shortTitle = prefix + unit.title.replace(/^Topic \d+\s*-?\s*/i, '');
-        const badgeStr = isCompleted ? '🛂 已蓋章通關' : ('⭐ ' + doneCount + '/' + totalMissions + ' 任務');
+        const badgeStr = isCompleted ? '🚩 100分滿分制霸' : ('💯 ' + perfectCount + '/' + totalMissions + ' 關滿分');
         tagDiv.innerHTML = '<div class="island-tag-title">' + shortTitle + '</div><div class="island-tag-badge">' + badgeStr + '</div>';
         tagDiv.addEventListener('pointerdown', function(e) { e.stopPropagation(); });
         tagDiv.addEventListener('click', function(e) {
@@ -2954,9 +3087,11 @@
       const boat = new THREE.Group();
       const sailFallback = createDetailedSailboat(sailColors[s]);
       boat.add(sailFallback);
-      if (s === 0) {
-        attachGLBPropToContainer('prop_sailboat', boat, sailFallback, 1.12, null);
-      }
+      const sailTints = [
+        null,                    // 第 1 艘：原版珊瑚紅白條紋帆
+        [0xfacc15, 0x38bdf8]     // 第 2 艘：向日葵金黃＋水藍條紋帆
+      ];
+      attachGLBPropToContainer('prop_sailboat', boat, sailFallback, 1.12, null, sailTints[s]);
       scene.add(boat);
       dynamicWorldMeshes.push(boat);
       islandAnimations.push({
@@ -3698,20 +3833,28 @@
       }
     }
 
-    // 整座島嶼制霸冠軍皇冠旋轉動畫
+    // 整座島嶼 100 分制霸獎勵動畫：皇冠全天候旋轉；向上擴散光束僅於黃昏/夜晚自然亮起（白天隱藏）
     islandRewardBeacons.forEach(function(rb) {
       rb.crown.rotation.z = elapsed * 1.4 + rb.phase;
       rb.gem.rotation.y = -elapsed * 2.2;
-      rb.gem.position.y = 4.35 + Math.sin(elapsed * 2.5 + rb.phase) * 0.14;
+      rb.gem.position.y = (rb.baseCrownY + 0.42) + Math.sin(elapsed * 2.5 + rb.phase) * 0.14;
+      const pulse = 0.85 + Math.sin(elapsed * 3.0 + rb.phase) * 0.15;
+      if (rb.outerBeamMat) {
+        rb.outerBeamMat.opacity = currentNightFactor * 0.34 * pulse;
+      }
+      if (rb.innerBeamMat) {
+        rb.innerBeamMat.opacity = currentNightFactor * 0.42 * pulse;
+      }
     });
 
-    // 全島通關煙火循環施放動畫
+    // 全島 100 分通關煙火（夜晚與黃昏顯著施放，白天柔和淡化讓位給七彩彩虹橋）
     grandCelebrationItems.forEach(function(ce) {
       if (ce.type === 'firework') {
+        const fwScale = Math.max(0.18, currentNightFactor);
         const cycle = (elapsed * 0.55 + ce.phase) % 1;
         const radius = cycle * 3.4;
         const dropY = -cycle * cycle * 1.3;
-        ce.mat.opacity = Math.sin(cycle * Math.PI) * 0.95;
+        ce.mat.opacity = Math.sin(cycle * Math.PI) * 0.95 * fwScale;
         ce.sparks.forEach(function(sp) {
           sp.mesh.position.set(
             sp.dir.x * radius,
