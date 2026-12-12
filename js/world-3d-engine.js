@@ -1,4 +1,4 @@
-// js/world-3d-engine.js (v17 - 鯨魚與山峰全新手繪棉花糖皮膚貼圖 + 可愛鯨魚眼頰細節 + 支援外部自訂皮膚覆蓋)
+// js/world-3d-engine.js (v18 - 整合晴天藍天與陰雨烏雲全景貼圖 + 全島植被與海鷗船隻棉花糖統一化 + 地標接地陰影與輪廓背光)
 (function() {
   let scene, camera, renderer, labelRenderer, controls;
   let sunLight, ambientLight, hemiLight, sunMesh, moonMesh, starPoints, celestialPivot, skyDomeMesh;
@@ -9,6 +9,9 @@
   let farMountainMaterial = null;
   let horizonCloudMaterial = null;
   let starryDomeMesh = null;
+  let daySkyDomeMesh = null;
+  let rainSkyDomeMesh = null;
+  let rimLight = null;
   const shootingStars = [];
   let baseFogDensity = 0.0046;
   let isInitialized = false;
@@ -562,6 +565,77 @@
     return tex;
   }
 
+
+  // 程序化晴天藍天白雲備援貼圖（若 assets/textures/day_sky.jpg 存在則自動覆蓋）
+  function createPaintedDaySkyTexture() {
+    const w = 1024, h = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0.0, '#0284c7');
+    grad.addColorStop(0.45, '#38bdf8');
+    grad.addColorStop(0.78, '#bae6fd');
+    grad.addColorStop(1.0, '#fef9c3');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // 蓬鬆棉花糖白雲帶
+    for (let i = 0; i < 28; i++) {
+      const cx = seededRandom(i * 19.7 + 2) * w;
+      const cy = h * (0.26 + seededRandom(i * 23.1 + 5) * 0.24);
+      const rad = 28 + seededRandom(i * 31.3) * 44;
+      const g = ctx.createRadialGradient(cx, cy - rad * 0.15, rad * 0.1, cx, cy, rad);
+      g.addColorStop(0.0, 'rgba(255, 253, 248, 0.92)');
+      g.addColorStop(0.6, 'rgba(254, 243, 199, 0.55)');
+      g.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    if (typeof THREE.sRGBEncoding !== 'undefined') tex.encoding = THREE.sRGBEncoding;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  }
+
+  // 程序化陰雨烏雲備援貼圖（若 assets/textures/rain_sky.jpg 存在則自動覆蓋）
+  function createPaintedRainSkyTexture() {
+    const w = 1024, h = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0.0, '#1e293b');
+    grad.addColorStop(0.5, '#334155');
+    grad.addColorStop(1.0, '#64748b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    for (let i = 0; i < 34; i++) {
+      const cx = seededRandom(i * 29.1 + 8) * w;
+      const cy = h * (0.20 + seededRandom(i * 17.9 + 3) * 0.32);
+      const rad = 36 + seededRandom(i * 41.7) * 52;
+      const g = ctx.createRadialGradient(cx, cy, rad * 0.1, cx, cy, rad);
+      g.addColorStop(0.0, i % 2 === 0 ? 'rgba(148, 163, 184, 0.65)' : 'rgba(71, 85, 105, 0.72)');
+      g.addColorStop(0.65, 'rgba(51, 65, 85, 0.35)');
+      g.addColorStop(1.0, 'rgba(30, 41, 59, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    if (typeof THREE.sRGBEncoding !== 'undefined') tex.encoding = THREE.sRGBEncoding;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  }
+
   function setupSkyDomeAndLights(cfg) {
     const skyGeo = new THREE.SphereGeometry(188, 28, 18);
     const skyMat = new THREE.ShaderMaterial({
@@ -600,8 +674,13 @@
     hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x0c4a6e, 0.52);
     scene.add(hemiLight);
 
-    ambientLight = new THREE.AmbientLight(0xffffff, 0.22);
+    ambientLight = new THREE.AmbientLight(0xffffff, 0.24);
     scene.add(ambientLight);
+
+    // 天藍色柔和輪廓背光（勾勒山峰、熱氣球與地標邊緣立體感）
+    rimLight = new THREE.DirectionalLight(0xbae6fd, 0.42);
+    rimLight.position.set(-24, 22, -26);
+    scene.add(rimLight);
 
     sunLight = new THREE.DirectionalLight(0xfffbeb, 0.92);
     sunLight.position.set(22, 36, 20);
@@ -750,6 +829,32 @@
       );
     }
 
+    // 晴天手繪藍天白雲穹頂：優先載入 assets/textures/day_sky.jpg
+    const dayMat = new THREE.MeshBasicMaterial({
+      map: createPaintedDaySkyTexture(),
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      fog: false
+    });
+    daySkyDomeMesh = new THREE.Mesh(new THREE.SphereGeometry(183, 32, 20), dayMat);
+    scene.add(daySkyDomeMesh);
+    tryBindOptionalSkinTexture(dayMat, 'assets/textures/day_sky.jpg');
+
+    // 陰雨手繪烏雲穹頂：優先載入 assets/textures/rain_sky.jpg
+    const rainMat = new THREE.MeshBasicMaterial({
+      map: createPaintedRainSkyTexture(),
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false
+    });
+    rainSkyDomeMesh = new THREE.Mesh(new THREE.SphereGeometry(181.5, 32, 20), rainMat);
+    scene.add(rainSkyDomeMesh);
+    tryBindOptionalSkinTexture(rainMat, 'assets/textures/rain_sky.jpg');
+
     // 2 顆偶發劃過夜空的流星
     shootingStars.length = 0;
     for (let m = 0; m < 2; m++) {
@@ -782,40 +887,44 @@
   // =========================================================================
   function createDetailedSeagull() {
     const gull = new THREE.Group();
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6, flatShading: true });
-    const tipMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7, flatShading: true });
-    const beakMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5, flatShading: true });
+    // 棉花糖柔霧海鷗材質
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfff8fa, emissive: 0xf8fafc, emissiveIntensity: 0.12, roughness: 0.92, flatShading: false });
+    const tipMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.90, flatShading: false });
+    const beakMat = new THREE.MeshStandardMaterial({ color: 0xfb923c, roughness: 0.85, flatShading: false });
 
-    // 流線身軀
-    const body = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.58, 6), whiteMat);
-    body.rotation.x = Math.PI / 2;
+    // 圓潤流線身軀
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), whiteMat);
+    body.scale.set(0.95, 0.88, 2.1);
     gull.add(body);
 
-    // 頭部與橘黃尖喙
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), whiteMat);
-    head.position.set(0, 0.04, 0.28);
+    // 圓潤頭部與小橘喙
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), whiteMat);
+    head.position.set(0, 0.05, 0.27);
     gull.add(head);
 
-    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.16, 4), beakMat);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.15, 10), beakMat);
     beak.rotation.x = Math.PI / 2;
-    beak.position.set(0, 0.03, 0.41);
+    beak.position.set(0, 0.03, 0.40);
     gull.add(beak);
 
-    // 扇形尾羽
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.20), whiteMat);
+    // 圓弧尾羽
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), whiteMat);
+    tail.scale.set(1.1, 0.25, 1.3);
     tail.position.set(0, 0.02, -0.32);
     gull.add(tail);
 
-    // 左右雙段折翼（內翼白色 + 外翼深灰翼尖）
+    // 圓潤雙段柔霧折翼
     function makeWing(dir) {
       const wingPivot = new THREE.Group();
       wingPivot.position.set(dir * 0.08, 0.04, 0.04);
-      const inner = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.035, 0.18), whiteMat);
-      inner.position.set(dir * 0.17, 0, 0);
+      const inner = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 8), whiteMat);
+      inner.scale.set(1.15, 0.20, 0.58);
+      inner.position.set(dir * 0.18, 0, 0);
       wingPivot.add(inner);
 
-      const outer = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.028, 0.13), tipMat);
-      outer.position.set(dir * 0.44, -0.02, -0.02);
+      const outer = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), tipMat);
+      outer.scale.set(1.15, 0.18, 0.46);
+      outer.position.set(dir * 0.42, -0.02, -0.02);
       outer.rotation.z = -dir * 0.18;
       wingPivot.add(outer);
       return wingPivot;
@@ -824,7 +933,7 @@
     const leftWing = makeWing(-1);
     const rightWing = makeWing(1);
     gull.add(leftWing, rightWing);
-    gull.scale.setScalar(1.15);
+    gull.scale.setScalar(1.20);
 
     return { mesh: gull, leftWing: leftWing, rightWing: rightWing };
   }
@@ -1918,81 +2027,78 @@
 
   function createDetailedFerryBoat(accentColorHex) {
     const boat = new THREE.Group();
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8, flatShading: true });
-    const trimMat = new THREE.MeshStandardMaterial({ color: accentColorHex, roughness: 0.6, flatShading: true });
-    const deckMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.85, flatShading: true });
-    const cabinMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7, flatShading: true });
+    // 棉花糖柔霧材質渡輪
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.90, flatShading: false });
+    const trimMat = new THREE.MeshStandardMaterial({ color: accentColorHex, emissive: accentColorHex, emissiveIntensity: 0.08, roughness: 0.88, flatShading: false });
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.90, flatShading: false });
+    const cabinMat = new THREE.MeshStandardMaterial({ color: 0xfff8fa, roughness: 0.92, flatShading: false });
 
-    // 流線尖頭船身（主體 + 尖頭船艏）
-    const midHull = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.30, 1.05), hullMat);
-    midHull.position.set(0, 0.14, -0.10);
-    const bow = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.65, 4), hullMat);
-    bow.rotation.x = Math.PI / 2;
-    bow.rotation.y = Math.PI / 4;
-    bow.scale.set(1.0, 1.0, 0.42);
-    bow.position.set(0, 0.14, 0.72);
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.98), deckMat);
-    deck.position.set(0, 0.30, -0.08);
-    boat.add(midHull, bow, deck);
+    // 圓潤流線船身
+    const hull = new THREE.Mesh(new THREE.SphereGeometry(0.55, 18, 12), hullMat);
+    hull.scale.set(0.78, 0.36, 1.72);
+    hull.position.set(0, 0.14, 0.08);
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.42, 0.08, 16), deckMat);
+    deck.scale.set(0.95, 1.0, 1.75);
+    deck.position.set(0, 0.28, 0.05);
+    boat.add(hull, deck);
 
-    // 船艙與彩色屋頂
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.36, 0.62), cabinMat);
-    cabin.position.set(0, 0.48, -0.14);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.08, 0.70), trimMat);
-    roof.position.set(0, 0.68, -0.14);
-    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.28, 6), trimMat);
-    chimney.position.set(0, 0.84, -0.22);
+    // 圓潤船艙與煙囪
+    const cabin = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.36, 16), cabinMat);
+    cabin.scale.set(0.95, 1.0, 1.25);
+    cabin.position.set(0, 0.46, -0.10);
+    const roof = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 10), trimMat);
+    roof.scale.set(0.96, 0.32, 1.28);
+    roof.position.set(0, 0.65, -0.10);
+    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 0.26, 12), trimMat);
+    chimney.position.set(0, 0.82, -0.18);
     boat.add(cabin, roof, chimney);
 
     // 船艙兩側夜間發光圓窗
-    const winMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfacc15, emissiveIntensity: 0.35 });
+    const winMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfacc15, emissiveIntensity: 0.35, flatShading: false });
     nightGlowMaterials.push(winMat);
-    for (let side of [-0.29, 0.29]) {
-      for (let wz of [-0.28, 0.0]) {
-        const win = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.03, 8), winMat);
-        win.rotation.z = Math.PI / 2;
-        win.position.set(side, 0.50, wz);
+    for (let side of [-0.28, 0.28]) {
+      for (let wz of [-0.24, 0.04]) {
+        const win = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), winMat);
+        win.position.set(side, 0.48, wz);
         boat.add(win);
       }
     }
 
-    // 動態 V 字水痕
     boat.add(createBoatWakeMesh());
     return boat;
   }
 
   function createDetailedSailboat(sailColorHex) {
     const boat = new THREE.Group();
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.78, flatShading: true });
-    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7, flatShading: true });
-    const sailMat = new THREE.MeshStandardMaterial({ color: sailColorHex, roughness: 0.65, flatShading: true, side: THREE.DoubleSide });
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.88, flatShading: false });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xfff8fa, roughness: 0.90, flatShading: false });
+    const sailMat = new THREE.MeshStandardMaterial({ color: sailColorHex, emissive: sailColorHex, emissiveIntensity: 0.08, roughness: 0.88, flatShading: false, side: THREE.DoubleSide });
 
-    const midHull = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.34, 1.20), hullMat);
-    midHull.position.set(0, 0.14, -0.12);
-    const bow = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.78, 4), hullMat);
-    bow.rotation.x = Math.PI / 2;
-    bow.rotation.y = Math.PI / 4;
-    bow.scale.set(1.0, 1.0, 0.44);
-    bow.position.set(0, 0.14, 0.82);
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.07, 1.22), stripeMat);
-    trim.position.set(0, 0.24, -0.12);
-    boat.add(midHull, bow, trim);
+    // 圓潤帆船船體
+    const hull = new THREE.Mesh(new THREE.SphereGeometry(0.60, 18, 12), hullMat);
+    hull.scale.set(0.76, 0.38, 1.85);
+    hull.position.set(0, 0.14, 0.12);
+    const trim = new THREE.Mesh(new THREE.SphereGeometry(0.61, 18, 10), stripeMat);
+    trim.scale.set(0.78, 0.12, 1.86);
+    trim.position.set(0, 0.24, 0.12);
+    boat.add(hull, trim);
 
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.85, 6), stripeMat);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.85, 12), stripeMat);
     mast.position.set(0, 1.05, 0.05);
     boat.add(mast);
 
-    // 雙帆設計：主帆 + 前三角帆 + 頂端紅旗
-    const mainSail = new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.38, 3), sailMat);
-    mainSail.position.set(0, 1.12, -0.18);
-    mainSail.rotation.y = Math.PI / 2;
-    const jibSail = new THREE.Mesh(new THREE.ConeGeometry(0.46, 1.05, 3), stripeMat);
-    jibSail.position.set(0, 0.92, 0.42);
-    jibSail.rotation.y = -Math.PI / 2;
+    // 鼓風棉花糖圓弧雙帆
+    const mainSail = new THREE.Mesh(new THREE.SphereGeometry(0.72, 16, 12, 0, Math.PI), sailMat);
+    mainSail.scale.set(0.28, 1.05, 0.78);
+    mainSail.position.set(0, 1.12, -0.24);
+    const jibSail = new THREE.Mesh(new THREE.SphereGeometry(0.50, 14, 10, 0, Math.PI), stripeMat);
+    jibSail.scale.set(0.24, 0.92, 0.65);
+    jibSail.position.set(0, 0.92, 0.38);
     const topFlag = new THREE.Mesh(
-      new THREE.BoxGeometry(0.04, 0.14, 0.30),
-      new THREE.MeshStandardMaterial({ color: 0xef4444, flatShading: true })
+      new THREE.SphereGeometry(0.14, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.85, flatShading: false })
     );
+    topFlag.scale.set(0.25, 0.55, 1.15);
     topFlag.position.set(0, 1.92, -0.14);
     boat.add(mainSail, jibSail, topFlag);
 
@@ -2097,9 +2203,10 @@
       }
     }
 
-    // 3. 多樣化樹木（椰子樹、櫻花樹、雙層松樹）與雙色灌木花叢
+    // 3. 棉花糖柔霧多樣化樹木（圓潤椰子樹、蓬鬆雙球櫻花樹、棉花糖三層樹冠）與花叢
+    const smoothTrunkMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.92, flatShading: false });
     const treeCount = Math.max(5, Math.floor(R * 1.5));
-    const flowerColors = [0xf43f5e, 0xfacc15, 0xf472b6, 0x38bdf8];
+    const flowerColors = [0xf9a8d4, 0xfef08a, 0xf472b6, 0x7dd3fc];
     for (let t = 0; t < treeCount; t++) {
       for (let attempt = 0; attempt < 18; attempt++) {
         const ang = seededRandom(seed * 71 + t * 19 + attempt * 7) * Math.PI * 2;
@@ -2111,57 +2218,64 @@
           const ty = getIslandTerrainHeight(tx, tz, R, seed);
           const tree = new THREE.Group();
           tree.position.set(tx, ty - 0.04, tz);
-          const sc = 0.78 + seededRandom(seed + t * 5) * 0.38;
+          const sc = 0.80 + seededRandom(seed + t * 5) * 0.36;
           tree.scale.setScalar(sc);
 
           const isSakura = (treeStyle === 'sakura') || (treeStyle === 'mixed' && t % 3 === 0);
           const isPalm = (treeStyle === 'palm') || (treeStyle === 'city' && t % 3 === 0);
 
           if (isPalm) {
-            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 1.08, 6), trunkMat);
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 1.08, 12), smoothTrunkMat);
             trunk.position.y = 0.54;
             trunk.rotation.z = 0.14;
             tree.add(trunk);
-            const leafMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x64748b : 0x16a34a, flatShading: true });
+            const leafMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x64748b : 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.06, roughness: 0.92, flatShading: false });
             for (let l = 0; l < 5; l++) {
               const la = (l / 5) * Math.PI * 2;
-              const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.80, 4), leafMat);
-              leaf.position.set(Math.cos(la) * 0.32 - 0.06, 1.04, Math.sin(la) * 0.32);
+              const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 8), leafMat);
+              leaf.scale.set(0.55, 1.45, 0.35);
+              leaf.position.set(Math.cos(la) * 0.34 - 0.06, 1.04, Math.sin(la) * 0.34);
               leaf.rotation.z = -Math.cos(la) * 1.15;
               leaf.rotation.x = Math.sin(la) * 1.15;
               tree.add(leaf);
             }
           } else if (isSakura) {
-            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.55, 6), trunkMat);
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.55, 12), smoothTrunkMat);
             trunk.position.y = 0.27;
             tree.add(trunk);
-            const crownMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x94a3b8 : 0xf472b6, flatShading: true });
-            const c1 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.46, 0), crownMat);
-            c1.position.y = 0.78;
+            const crownMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x94a3b8 : 0xf9a8d4, emissive: 0xf472b6, emissiveIntensity: 0.08, roughness: 0.95, flatShading: false });
+            const c1 = new THREE.Mesh(new THREE.SphereGeometry(0.44, 16, 12), crownMat);
+            c1.position.y = 0.76;
             c1.castShadow = true;
-            tree.add(c1);
+            const c2 = new THREE.Mesh(new THREE.SphereGeometry(0.30, 14, 10), crownMat);
+            c2.position.set(0.22, 0.92, 0.12);
+            tree.add(c1, c2);
           } else {
-            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.45, 5), trunkMat);
-            trunk.position.y = 0.22;
+            // 棉花糖蓬鬆雙球雲朵綠樹（取代尖銳圓錐松樹）
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.48, 12), smoothTrunkMat);
+            trunk.position.y = 0.24;
             tree.add(trunk);
-            const pineMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x64748b : 0x15803d, flatShading: true });
-            const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.75, 7), pineMat);
-            c1.position.y = 0.72;
+            const pineMat = new THREE.MeshStandardMaterial({ color: isDimmed ? 0x64748b : 0x16a34a, emissive: 0x15803d, emissiveIntensity: 0.06, roughness: 0.94, flatShading: false });
+            const c1 = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 12), pineMat);
+            c1.scale.set(1.05, 0.85, 1.05);
+            c1.position.y = 0.68;
             c1.castShadow = true;
-            const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.58, 7), pineMat);
-            c2.position.y = 1.12;
+            const c2 = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 10), pineMat);
+            c2.position.y = 1.04;
             tree.add(c1, c2);
           }
 
           islandGroup.add(tree);
           islData.obstacles.push({ x: tx, z: tz, r: 0.56, type: 'tree' });
 
-          // 樹旁順手點綴一叢花圃灌木
+          // 樹旁點綴圓滾滾棉花糖花叢
           if (t % 2 === 0) {
+            const fCol = flowerColors[t % flowerColors.length];
             const bush = new THREE.Mesh(
-              new THREE.IcosahedronGeometry(0.20, 0),
-              new THREE.MeshStandardMaterial({ color: isDimmed ? 0x94a3b8 : flowerColors[t % flowerColors.length], flatShading: true })
+              new THREE.SphereGeometry(0.21, 12, 10),
+              new THREE.MeshStandardMaterial({ color: isDimmed ? 0x94a3b8 : fCol, emissive: fCol, emissiveIntensity: 0.08, roughness: 0.94, flatShading: false })
             );
+            bush.scale.set(1.15, 0.82, 1.15);
             bush.position.set(tx + 0.35, ty + 0.12, tz + 0.28);
             islandGroup.add(bush);
           }
@@ -2419,10 +2533,10 @@
         const stationGroup = new THREE.Group();
         stationGroup.position.set(lx, terrainY - 0.04, lz);
 
-        // 砌石台階底座（取代原本泛白圓盤，厚實底座延伸入山坡確保不懸空）
+        // 圓潤砌石台階底座 + 柔和接地陰影貼片（讓地標建築穩穩扎根於島嶼）
         const padMesh = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.18, 1.36, 0.34, 10),
-          new THREE.MeshStandardMaterial({ color: isDimmed ? 0x64748b : isl.cfg.padColor, roughness: 0.9, flatShading: true })
+          new THREE.CylinderGeometry(1.20, 1.38, 0.34, 20),
+          new THREE.MeshStandardMaterial({ color: isDimmed ? 0x64748b : isl.cfg.padColor, roughness: 0.92, flatShading: false })
         );
         padMesh.position.y = -0.02;
         padMesh.receiveShadow = true;
@@ -2430,6 +2544,14 @@
         padMesh.userData = { unitId: unit.id, stationIndex: stationIdx };
         stationGroup.add(padMesh);
         if (!isDimmed) clickableTargets.push(padMesh);
+
+        const contactShadow = new THREE.Mesh(
+          new THREE.CircleGeometry(1.12, 20),
+          new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.22, depthWrite: false })
+        );
+        contactShadow.rotation.x = -Math.PI / 2;
+        contactShadow.position.y = 0.155;
+        stationGroup.add(contactShadow);
 
         const fallback = createFallbackLandmark();
         fallback.traverse(function(c) {
@@ -2911,6 +3033,12 @@
 
     if (starPoints) starPoints.material.opacity = starOpacity * 0.85;
     if (starryDomeMesh) starryDomeMesh.material.opacity = starOpacity;
+    if (daySkyDomeMesh) {
+      daySkyDomeMesh.material.opacity = (!isRainy && !isNight) ? (isSunset ? 0.35 : 0.94) : 0;
+    }
+    if (rainSkyDomeMesh) {
+      rainSkyDomeMesh.material.opacity = isRainy ? 0.92 : (isCloudy && !isNight ? 0.45 : 0);
+    }
     if (farMountainMaterial) farMountainMaterial.color.setHex(farMtnHex);
     if (horizonCloudMaterial) {
       horizonCloudMaterial.color.setHex(farCloudHex);
@@ -3101,9 +3229,15 @@
       });
     }
 
-    // 銀河星空緩慢自轉與遠景薄雲帶微幅漂移
+    // 藍天、烏雲與銀河星空緩慢自轉，營造微風流動感
     if (starryDomeMesh && starryDomeMesh.material.opacity > 0.02) {
       starryDomeMesh.rotation.y += 0.00022;
+    }
+    if (daySkyDomeMesh && daySkyDomeMesh.material.opacity > 0.02) {
+      daySkyDomeMesh.rotation.y += 0.00012;
+    }
+    if (rainSkyDomeMesh && rainSkyDomeMesh.material.opacity > 0.02) {
+      rainSkyDomeMesh.rotation.y += 0.00018;
     }
     if (farHorizonGroup) {
       farHorizonGroup.rotation.y += 0.00008;
