@@ -162,6 +162,10 @@ function handleStudentLogin() {
           bookBadge.textContent = currentBook.title || 'Super Fun';
         }
 
+        if (typeof window.saveStudentLoginMemory === 'function') {
+          window.saveStudentLoginMemory(school, gradeClass, number, name);
+        }
+
         dynamicSchoolHeader.textContent = `${school} ${currentClassInfo.grade || ''}${currentClassInfo.semester || ''}｜${currentBook.title || ''}`;
         document.getElementById('login-wrapper').style.display = 'none';
         document.getElementById('main-menu-wrapper').style.display = 'flex';
@@ -172,6 +176,9 @@ function handleStudentLogin() {
         }
         if (typeof checkActiveStudentExam === 'function') {
           checkActiveStudentExam(loggedInStudent.gradeClass, loggedInStudent.number);
+        }
+        if (typeof window.executePendingClassroomDeepLink === 'function') {
+          window.executePendingClassroomDeepLink();
         }
       } else {
         showError('身分驗證失敗，請確認班級、座號與姓名是否正確。');

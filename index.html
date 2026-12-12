@@ -3,7 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏝️</text></svg>" />
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0284c7" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="3D英語島" />
+  <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
+  <link rel="icon" href="assets/icons/icon-192.png" />
   <title>Super Fun 教材整合平台 - 3D 環遊英語島</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -25,15 +31,28 @@
       <div class="login-passport-emblem">🛂</div>
       <h3 id="login-school-title">🏫 南投縣南光國小 英語學習平台</h3>
       <p id="login-school-subtitle">領取你的 3D 環遊英語島學習護照，驗證身分後立即出發！</p>
+      <div id="qr-classroom-banner" style="display:none;background:#ecfdf5;border:2px solid #10b981;color:#065f46;border-radius:14px;padding:8px 12px;font-size:12px;font-weight:900;margin-bottom:10px;text-align:left;">
+        <span id="qr-classroom-banner-text">📷 已掃描課堂連結</span>
+      </div>
       <select id="school-select"><option value="南光國小">南投縣南光國小</option></select>
       <select id="class-select"><option value="">-- 請選擇班級 --</option></select>
       <input type="number" id="number-input" placeholder="請輸入座號 (例如: 5)" min="1" max="50" />
       <input type="text" id="name-input" placeholder="請輸入完整姓名 (例如: 王小明)" />
+      <label class="flex items-center justify-center gap-1.5 text-xs font-bold text-slate-600 mb-2 cursor-pointer select-none">
+        <input type="checkbox" id="remember-student-chk" checked class="accent-sky-600" />
+        <span>記住我的班級、座號與姓名（下次掃碼免重填）</span>
+      </label>
       <div id="error-msg" class="error-msg"></div>
       <div id="loading-text" class="loading-text">🛂 護照核發驗證中，請稍候...</div>
       <button id="login-btn" class="login-btn">✈️ 領取護照並登島冒險</button>
-      <button type="button" class="teacher-btn-link" onclick="openStudentGuideModal()">📖 學生使用說明與題型指引</button>
-      <button type="button" class="teacher-btn-link" onclick="openTeacherAuthModal()">🔒 老師查閱管理專區</button>
+      <button type="button" class="pwa-install-trigger-btn w-full mt-2.5 py-2.5 px-4 rounded-full font-black text-sm text-sky-900 bg-sky-100 hover:bg-sky-200 border border-sky-300 flex items-center justify-center gap-1.5 cursor-pointer" onclick="window.triggerPWAInstall && window.triggerPWAInstall()">
+        📲 一鍵安裝到主畫面（變成獨立 App）
+      </button>
+      <div class="flex flex-wrap items-center justify-center gap-3 mt-1">
+        <button type="button" class="teacher-btn-link" onclick="openStudentGuideModal()">📖 學生使用說明</button>
+        <button type="button" class="teacher-btn-link" onclick="window.openClassroomQRModal && window.openClassroomQRModal()">📱 課堂掃碼 QR Code</button>
+        <button type="button" class="teacher-btn-link" onclick="openTeacherAuthModal()">🔒 老師管理專區</button>
+      </div>
     </div>
   </div>
 
@@ -111,6 +130,12 @@
           <button id="menu-player-btn" type="button" class="module-choice player" onclick="showModule('player')">
             🎧 教學音檔播放器
             <small>依目前冊別載入 CD 音檔</small>
+          </button>
+          <button type="button" class="pwa-install-trigger-btn btn btn-outline text-sm py-2.5 flex items-center justify-center gap-1" onclick="window.triggerPWAInstall && window.triggerPWAInstall()">
+            📲 安裝 App 到主畫面
+          </button>
+          <button type="button" class="btn btn-outline text-sm py-2.5" onclick="window.openClassroomQRModal && window.openClassroomQRModal()">
+            📱 產生上課 QR Code
           </button>
           <button type="button" class="btn btn-outline text-sm py-2.5" onclick="openStudentGuideModal()">
             📖 環遊冒險操作說明
@@ -441,6 +466,7 @@
           <span id="teacherBadge" class="text-xs bg-indigo-500 px-2.5 py-0.5 rounded-full font-bold">教師</span>
         </div>
         <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="window.openClassroomQRModal && window.openClassroomQRModal()" class="px-3 py-2 bg-emerald-400 text-slate-900 font-bold rounded-lg text-sm">📱 上課 QR Code</button>
           <button type="button" onclick="openTeacherGuideModal()" class="px-3 py-2 bg-amber-400 text-slate-900 font-bold rounded-lg text-sm">📑 教師手冊</button>
           <button id="tabBtnDashboard" type="button" onclick="switchAdminTab('dashboard')" class="px-4 py-2 bg-indigo-600 text-white font-bold rounded-lg">📊 數據看板</button>
           <button id="tabBtnStudents" type="button" onclick="switchAdminTab('students')" class="px-4 py-2 bg-white text-indigo-900 font-bold rounded-lg border border-indigo-200">🧑‍🎓 名單管理</button>
@@ -759,6 +785,80 @@
     </div>
   </div>
 
+  <!-- 彈窗 5：一鍵安裝到主畫面操作說明 (iOS / Android) -->
+  <div id="pwaInstallGuideModal" class="admin-modal-wrapper">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl">
+      <div class="flex justify-between items-center mb-3">
+        <h3 class="text-lg font-black text-sky-800 m-0">📲 安裝「3D 英語島」到主畫面</h3>
+        <button type="button" onclick="window.closePWAInstallGuideModal && window.closePWAInstallGuideModal()" class="w-8 h-8 rounded-full bg-slate-100 font-black">✕</button>
+      </div>
+      <div id="pwa-ios-guide" class="text-sm text-slate-700 space-y-2.5 leading-relaxed font-bold">
+        <p class="bg-sky-50 p-3 rounded-2xl border border-sky-200 text-sky-900">🍎 <strong>iPad / iPhone (Safari 瀏覽器) 安裝步驟：</strong></p>
+        <p>1️⃣ 點擊瀏覽器工具列上的 <strong>「分享」按鈕（方框向上箭頭 ⍐）</strong>。</p>
+        <p>2️⃣ 往下滑動選單，點選 <strong>「加入主畫面」➕</strong>。</p>
+        <p>3️⃣ 點擊右上角 <strong>「新增」</strong>，桌面就會出現 🏝️ <strong>3D英語島</strong> 獨立 App 圖示！</p>
+      </div>
+      <div id="pwa-android-guide" class="text-sm text-slate-700 space-y-2.5 leading-relaxed font-bold" style="display:none;">
+        <p class="bg-emerald-50 p-3 rounded-2xl border border-emerald-200 text-emerald-900">🤖 <strong>Android 平板 / 手機 / 電腦 Chrome 安裝步驟：</strong></p>
+        <p>1️⃣ 點擊瀏覽器右上角 <strong>「⋮」選單</strong>（或網址列右側的安裝圖示）。</p>
+        <p>2️⃣ 選擇 <strong>「安裝應用程式」</strong> 或 <strong>「加到主畫面」</strong>。</p>
+        <p>3️⃣ 按下確認後，即可從桌面全螢幕開啟 <strong>3D 英語島 App</strong>！</p>
+      </div>
+      <button type="button" class="login-btn mt-4" onclick="window.closePWAInstallGuideModal && window.closePWAInstallGuideModal()">我知道了！</button>
+    </div>
+  </div>
+
+  <!-- 彈窗 6：課堂掃碼 QR Code 產生器（老師投影派課專用） -->
+  <div id="classroomQRModal" class="admin-modal-wrapper">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="flex justify-between items-center mb-3 border-b pb-2.5">
+        <h3 class="text-lg font-black text-indigo-900 m-0">📱 課堂掃碼上課 QR Code 產生器</h3>
+        <button type="button" onclick="window.closeClassroomQRModal && window.closeClassroomQRModal()" class="w-8 h-8 rounded-full bg-slate-100 font-black">✕</button>
+      </div>
+      <p class="text-xs font-bold text-slate-500 mb-3">老師可選擇班級與今日上課關卡，投影於教室大螢幕讓學生用平板相機一掃即入！</p>
+      <div class="space-y-2.5 mb-4">
+        <div>
+          <label class="block text-xs font-black text-slate-700 mb-1">1️⃣ 指定班級（學生掃碼後自動帶入班級）：</label>
+          <select id="qrGenClassSelect" onchange="window.onQRClassChange && window.onQRClassChange()" class="w-full p-2 border rounded-xl text-sm font-bold bg-slate-50">
+            <option value="">-- 全部班級（學生自行選班） --</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-black text-slate-700 mb-1">2️⃣ 指定上課單元（選填，登入後自動飛往該站）：</label>
+          <select id="qrGenUnitSelect" onchange="window.updateClassroomQRPreview && window.updateClassroomQRPreview()" class="w-full p-2 border rounded-xl text-sm font-bold bg-slate-50">
+            <option value="">-- 進入 3D 英語島主大廳（不限單元） --</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-black text-slate-700 mb-1">3️⃣ 指定學習任務（須先選擇上方單元）：</label>
+          <select id="qrGenModeSelect" onchange="window.updateClassroomQRPreview && window.updateClassroomQRPreview()" class="w-full p-2 border rounded-xl text-sm font-bold bg-slate-50">
+            <option value="">-- 開啟單元任務選單 --</option>
+            <option value="flashcard">⚡ 單字閃示卡</option>
+            <option value="listening">👂 看圖聽力測驗</option>
+            <option value="phonicsQuiz">🔤 單字辨音拼寫</option>
+            <option value="sentencePractice">📘 核心句子聆聽／跟讀</option>
+            <option value="sentenceListenEn">🎧 句子聽力測驗（選英文）</option>
+            <option value="sentenceListenZh">💬 句子聽力測驗（選中文）</option>
+            <option value="speaking">🎙️ 課文句型口說測驗</option>
+            <option value="storyRead">📖 Story Time 故事閱讀</option>
+            <option value="storyListening">🎧 Story Time 故事聽力測驗</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="bg-sky-50 border-2 border-sky-200 rounded-2xl p-4 text-center mb-3">
+        <img id="qrGenImage" alt="上課專屬 QR Code" class="w-56 h-56 mx-auto rounded-xl bg-white p-2 shadow-sm" />
+        <div id="qrGenCaption" class="text-sm font-black text-sky-900 mt-2.5">掃碼登島上課</div>
+      </div>
+
+      <div class="flex gap-2 mb-3">
+        <input id="qrGenResultUrl" type="text" readonly class="flex-1 p-2 border rounded-xl text-xs font-bold bg-slate-50 text-slate-600" />
+        <button type="button" onclick="window.copyClassroomQRUrl && window.copyClassroomQRUrl()" class="px-3.5 py-2 bg-indigo-600 text-white font-black rounded-xl text-xs whitespace-nowrap cursor-pointer">📋 複製連結</button>
+      </div>
+      <button type="button" class="btn btn-outline" onclick="window.closeClassroomQRModal && window.closeClassroomQRModal()">關閉視窗</button>
+    </div>
+  </div>
+
   <!-- 載入專案腳本（順序不可更動） -->
   <script src="data/school-config.js"></script>
   <script src="data/sf1-structured-data.js"></script>
@@ -778,5 +878,6 @@
   <script src="js/teacher-admin.js"></script>
   <script src="js/world-3d-engine.js"></script>
   <script src="js/bgm-manager.js"></script>
+  <script src="js/pwa-qr-manager.js"></script>
 </body>
 </html>
