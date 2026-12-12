@@ -1,4 +1,4 @@
-// js/world-3d-engine.js (v22 - 3顆熱氣球與2艘帆船全套用GLB與獨立皮膚 + 全物件手繪皮膚一致性補齊 + 嚴格100分滿分升旗制 + 地面向空擴散光束與日夜雙模式慶典)
+// js/world-3d-engine.js (v23 - 統一站點升旗與印章滿分門檻：只計算 isScored 計分測驗關卡，避免未上傳雲端的純閱讀關卡阻擋跨裝置升旗)
 (function() {
   let scene, camera, renderer, labelRenderer, controls;
   let sunLight, ambientLight, hemiLight, sunMesh, moonMesh, starPoints, celestialPivot, skyDomeMesh;
@@ -2906,7 +2906,9 @@
         const isMatch = checkUnitMatchesFilter(unit, filter);
         const isDimmed = !isMatch;
         const unitProg = (progressMap && progressMap[unit.id]) ? progressMap[unit.id] : {};
-        const availableMissions = typeof getAvailableMissionsForUnit === 'function' ? getAvailableMissionsForUnit(unit) : [];
+        const allMissions = typeof getAvailableMissionsForUnit === 'function' ? getAvailableMissionsForUnit(unit) : [];
+        const scoredOnly = allMissions.filter(function(m) { return m && m.isScored; });
+        const availableMissions = scoredOnly.length > 0 ? scoredOnly : allMissions;
         const totalMissions = availableMissions.length > 0 ? availableMissions.length : 1;
         // 嚴格 100 分滿分制霸判定：逐一檢查該站每個任務是否都取得 100 分
         let perfectCount = 0;
