@@ -127,8 +127,18 @@ function syncStudentCloudProgress() {
   if (stampBadgeEl) stampBadgeEl.textContent = '☁️ 同步雲端進度中...';
 
   flushPendingSyncQueue().finally(() => {
-    const queryUrl = `${GOOGLE_SCRIPT_URL}?action=getRecords&school=${encodeURIComponent(loggedInStudent.school || ACTIVE_SCHOOL.schoolValue)}`;
-    fetch(queryUrl)
+    fetch(GOOGLE_SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'getStudentRecords',
+        school: loggedInStudent.school || ACTIVE_SCHOOL.schoolValue,
+        gradeClass: loggedInStudent.gradeClass || '',
+        number: loggedInStudent.number || '',
+        name: loggedInStudent.rawName || loggedInStudent.name || '',
+        bookId: currentBookId || ''
+      })
+    })
       .then(r => r.json())
       .then(data => {
         const rows = Array.isArray(data) ? data : (data.records || data.data || []);
