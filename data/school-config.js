@@ -58,6 +58,32 @@ const SCHOOL_CONFIGS = {
       '五年一班','五年二班','五年三班','五年四班','五年五班','五年六班','五年七班','五年八班','五年九班','五年十班',
       '六年一班','六年二班','六年三班','六年四班','六年五班','六年六班','六年七班','六年八班','六年九班','六年十班','六年十一班'
     ]
+  },
+  dingfan: {
+    key: 'dingfan',
+    schoolValue: '頂番國小',
+    schoolFullName: '彰化縣頂番國小',
+    locationName: '彰化縣鹿港鎮',
+    cwaLocationName: '鹿港鎮',
+    cwaDatasetId: 'F-D0047-017', // 彰化縣鄉鎮預報 (F-D0047-017)
+    lat: 24.0886,
+    lon: 120.4789,
+    pageTitle: 'Super Fun 教材整合平台 - 彰化縣頂番國小專屬',
+    loginTitle: '🏫 彰化縣頂番國小 英語學習平台',
+    loginSubtitle: '頂番國小專屬教材，請驗證身分後開始使用。',
+    adminTitle: '彰化縣頂番國小 - 英語教材看板與管理',
+    studentGuideTitle: '📖 頂番國小 學生英語自學與測驗指南',
+    teacherGuideTitle: '📑 頂番國小 教師後台管理指南與數據解讀手冊',
+    csvSampleRows: '頂番國小,六年一班,1,王O明,sf7\n頂番國小,六年一班,2,陳O華,sf7',
+    googleScriptUrl: 'https://script.google.com/macros/s/AKfycbwkqFigbdkpyqzZrnbolwZ9i46bmoSHa5co02nkEomXu3qIR5GAfw4LeXbUedQL_LZu/exec',
+    enableCdPlayer: false,
+    lockedPlayerMessage: '🔒【功能未開放】\n\n彰化縣頂番國小目前暫未開放線上 CD 音檔播放功能。\n請點選「🏝️ 3D 英語島」進入數位練習與測驗！',
+    classes: [
+      '三年一班','三年二班','三年三班','三年四班','三年五班',
+      '四年一班','四年二班','四年三班','四年四班','四年五班',
+      '五年一班','五年二班','五年三班','五年四班','五年五班',
+      '六年一班','六年二班','六年三班','六年四班','六年五班'
+    ]
   }
 };
 
