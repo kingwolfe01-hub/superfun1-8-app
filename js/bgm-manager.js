@@ -1,4 +1,4 @@
-// js/bgm-manager.js - 3D 英語島智慧背景音樂系統 (低背景音量 + 全平台教學音檔與聽力測驗自動靜音避讓)
+// js/bgm-manager.js - 3D 英語島智慧背景音樂系統 (預設關閉，手動開啟 + 全平台教學音檔與聽力測驗自動靜音避讓)
 (function() {
   const BGM_TRACKS = {
     day: 'assets/audio/bgm/bgm_day.mp3',
@@ -13,7 +13,8 @@
     quiz: 0.05   // 測驗練習時僅保留 5% 極輕柔環境音
   };
 
-  let isMuted = localStorage.getItem('sf_bgm_muted') === 'true';
+  // 預設為關閉（true）；唯有使用者曾經手動開啟並記錄為 'false' 時才為開啟狀態
+  let isMuted = localStorage.getItem('sf_bgm_muted') !== 'false';
   let currentMode = 'day'; // 'day' | 'night' | 'quiz'
   let manualDuckCount = 0;
   let activeExternalAudioSet = new Set();
@@ -23,11 +24,23 @@
   const players = {};
   const bgmAudioElements = new Set();
 
+  // 偵測裝置是否支援程式調整 audio.volume（iOS Safari 等行動瀏覽器不支援）
+  const canAdjustVolume = (function() {
+    try {
+      const testAudio = new Audio();
+      testAudio.volume = 0.5;
+      return Math.abs(testAudio.volume - 0.5) < 0.01;
+    } catch (e) {
+      return false;
+    }
+  })();
+
   Object.keys(BGM_TRACKS).forEach(function(key) {
     const a = new Audio(BGM_TRACKS[key]);
     a.loop = true;
     a.volume = 0;
-    a.preload = 'auto';
+    a.muted = isMuted;
+    a.preload = 'none'; // 預設關閉時不預先下載音檔，節省流量與記憶體
     a.dataset.isBgm = 'true';
     players[key] = a;
     bgmAudioElements.add(a);
@@ -67,8 +80,25 @@
         const audio = players[key];
         const target = getDesiredVolume(key);
 
+        // 同步原生 muted 屬性（確保手機端絕對靜音）
+        audio.muted = (isMuted || target === 0);
+
         if (target > 0 && audio.paused && !isMuted && audioUnlocked) {
           audio.play().catch(function() {});
+        }
+
+        // 若目標為 0 且（不支援軟體音量調整 或 手動靜音），立即暫停，不等待淡出
+        if (target === 0 && (!canAdjustVolume || isMuted)) {
+          audio.volume = 0;
+          if (!audio.paused) {
+            audio.pause();
+          }
+          return;
+        }
+
+        // 不支援音量調整的手機裝置在播放時直接維持預設音量並結束迴圈
+        if (!canAdjustVolume) {
+          return;
         }
 
         const diff = target - audio.volume;
@@ -135,6 +165,8 @@
 
   window.unlockAndStartBGM = function() {
     if (!audioUnlocked) audioUnlocked = true;
+    // 若預設為靜音，解鎖互動時不啟動播放
+    if (isMuted) return;
     startFadeLoop();
   };
 
@@ -142,6 +174,23 @@
     isMuted = !isMuted;
     localStorage.setItem('sf_bgm_muted', String(isMuted));
     audioUnlocked = true;
+
+    // 切換靜音時立即強制暫停所有音軌，確保手機端零延遲關閉
+    if (isMuted) {
+      Object.keys(players).forEach(function(key) {
+        players[key].muted = true;
+        players[key].volume = 0;
+        if (!players[key].paused) {
+          players[key].pause();
+        }
+      });
+    } else {
+      // 使用者手動開啟時，立即啟動對應情境音軌
+      Object.keys(players).forEach(function(key) {
+        players[key].muted = (key !== currentMode);
+      });
+    }
+
     updateToggleButtonUI();
     startFadeLoop();
   };
@@ -149,17 +198,19 @@
   window.setBGMSceneMode = function(mode) {
     if (!BGM_TRACKS[mode] || currentMode === mode) return;
     currentMode = mode;
-    startFadeLoop();
+    if (!isMuted) {
+      startFadeLoop();
+    }
   };
 
   window.pushBGMDuck = function() {
     manualDuckCount++;
-    startFadeLoop();
+    if (!isMuted) startFadeLoop();
   };
 
   window.popBGMDuck = function() {
     manualDuckCount = Math.max(0, manualDuckCount - 1);
-    startFadeLoop();
+    if (!isMuted) startFadeLoop();
   };
 
   // 全域監聽所有非 BGM 的 HTMLAudioElement 播放事件（涵蓋聽力測驗、故事連播、定期考聽力題、CD 播放器）
@@ -172,15 +223,16 @@
       const el = this;
       if (!bgmAudioElements.has(el) && el.dataset.isBgm !== 'true') {
         activeExternalAudioSet.add(el);
-        startFadeLoop();
+        if (!isMuted) startFadeLoop();
 
         const cleanup = function() {
           activeExternalAudioSet.delete(el);
           el.removeEventListener('ended', cleanup);
           el.removeEventListener('pause', cleanup);
           el.removeEventListener('error', cleanup);
-          // 延遲 250ms 再恢復，避免連續播放下一句時音樂忽大忽小
-          setTimeout(startFadeLoop, 250);
+          if (!isMuted) {
+            setTimeout(startFadeLoop, 250);
+          }
         };
         el.addEventListener('ended', cleanup);
         el.addEventListener('pause', cleanup);
@@ -245,7 +297,7 @@
     if (typeof window.startOfficialExam === 'function' && !window.startOfficialExam.__bgmHooked) {
       const origExam = window.startOfficialExam;
       window.startOfficialExam = function() {
-        setTimeout(startFadeLoop, 60);
+        if (!isMuted) setTimeout(startFadeLoop, 60);
         return origExam.apply(this, arguments);
       };
       window.startOfficialExam.__bgmHooked = true;
