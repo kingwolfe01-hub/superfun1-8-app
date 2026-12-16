@@ -74,15 +74,15 @@ const SCHOOL_CONFIGS = {
     adminTitle: '彰化縣頂番國小 - 英語教材看板與管理',
     studentGuideTitle: '📖 頂番國小 學生英語自學與測驗指南',
     teacherGuideTitle: '📑 頂番國小 教師後台管理指南與數據解讀手冊',
-    csvSampleRows: '頂番國小,六年一班,1,王O明,sf7\n頂番國小,六年一班,2,陳O華,sf7',
+    csvSampleRows: '頂番國小,六年甲班,1,王O明,sf7\n頂番國小,六年甲班,2,陳O華,sf7',
     googleScriptUrl: 'https://script.google.com/macros/s/AKfycbwkqFigbdkpyqzZrnbolwZ9i46bmoSHa5co02nkEomXu3qIR5GAfw4LeXbUedQL_LZu/exec',
     enableCdPlayer: false,
     lockedPlayerMessage: '🔒【功能未開放】\n\n彰化縣頂番國小目前暫未開放線上 CD 音檔播放功能。\n請點選「🏝️ 3D 英語島」進入數位練習與測驗！',
     classes: [
-      '三年一班','三年二班','三年三班','三年四班','三年五班',
-      '四年一班','四年二班','四年三班','四年四班','四年五班',
-      '五年一班','五年二班','五年三班','五年四班','五年五班',
-      '六年一班','六年二班','六年三班','六年四班','六年五班'
+      '三年甲班','三年乙班','三年丙班','三年丁班','三年戊班',
+      '四年甲班','四年乙班','四年丙班','四年丁班','四年戊班',
+      '五年甲班','五年乙班','五年丙班','五年丁班','五年戊班',
+      '六年甲班','六年乙班','六年丙班','六年丁班','六年戊班'
     ]
   }
 };
