@@ -18,6 +18,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <link rel="stylesheet" href="assets/style.css" />
   <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/build/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/controls/OrbitControls.js"></script>
@@ -248,6 +249,24 @@
           <button id="exam-listen-btn" type="button" class="btn btn-primary" onclick="playExamTargetAudio()">🔊 聆聽示範音</button>
           <button id="exam-record-btn" type="button" class="btn btn-success" onclick="startExamRecognition()">🎙️ 按下開始朗讀</button>
         </div>
+        <!-- 真人錄音評量控制面板（單頁整卷提詞機＋三態主按鈕＋即時音量條） -->
+        <div id="exam-oral-recorder-panel" style="display:none; width:100%; margin-top:12px; background:#f8fafc; border:2px solid #cbd5e1; border-radius:20px; padding:14px;">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span id="oral-timer-text" class="text-xs font-black text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-full">00:00 / 01:00</span>
+            <button id="oral-next-line-btn" type="button" style="display:none;" onclick="advanceOralTeleprompterLine()" class="px-3 py-1 bg-amber-400 text-slate-900 text-xs font-black rounded-full cursor-pointer">⬇️ 下一句</button>
+          </div>
+          <div id="oral-meter-wrap" style="display:none;" class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden mb-2.5">
+            <div id="oral-meter-bar" style="width:0%; height:100%; background:linear-gradient(90deg,#10b981,#f59e0b,#ef4444); transition:width 0.08s linear;"></div>
+          </div>
+          <div id="oral-rec-status" class="text-xs font-black text-slate-600 text-center mb-3">
+            按下紅色按鈕倒數 3 秒後開始錄音，唸完按停止再送出交卷。
+          </div>
+          <div class="flex flex-wrap gap-2 justify-center">
+            <button id="oral-rec-btn" type="button" class="btn flex-1 min-w-[160px] text-white font-black text-base" style="background:linear-gradient(135deg,#ef4444 0%,#dc2626 100%);" onclick="window.OralRecorderBridge && window.OralRecorderBridge.toggleRecording()">🎙️ 準備好了！開始錄音</button>
+            <button id="oral-play-btn" type="button" class="btn btn-outline flex-1 min-w-[110px]" style="display:none;" onclick="window.OralRecorderBridge && window.OralRecorderBridge.playRecording()" disabled>🎧 試聽</button>
+            <button id="oral-upload-btn" type="button" class="btn btn-primary flex-1 min-w-[140px]" style="display:none;" onclick="window.OralRecorderBridge && window.OralRecorderBridge.uploadRecording()" disabled>☁️ 送出交卷</button>
+          </div>
+        </div>
       </div>
 
       <div id="exam-result-view" class="content-area" style="display:none;align-items:center;justify-content:center;text-align:center;">
@@ -472,6 +491,7 @@
           <button id="tabBtnDashboard" type="button" onclick="switchAdminTab('dashboard')" class="px-4 py-2 bg-indigo-600 text-white font-bold rounded-lg">📊 數據看板</button>
           <button id="tabBtnStudents" type="button" onclick="switchAdminTab('students')" class="px-4 py-2 bg-white text-indigo-900 font-bold rounded-lg border border-indigo-200">🧑‍🎓 名單管理</button>
           <button id="tabBtnExams" type="button" onclick="switchAdminTab('exams')" class="px-4 py-2 bg-white text-indigo-900 font-bold rounded-lg border border-indigo-200">📝 考試指派與成果</button>
+          <button id="tabBtnOral" type="button" onclick="switchAdminTab('oral')" class="px-4 py-2 bg-white text-indigo-900 font-bold rounded-lg border border-indigo-200">🎧 口說錄音閱卷</button>
           <button type="button" onclick="closeAdminSection()" class="px-3 py-2 bg-rose-600 text-white font-bold rounded-lg text-sm">← 登出</button>
         </div>
       </div>
@@ -622,27 +642,71 @@
       <div id="adminTabExams" style="display:none;">
         <div class="bg-white p-5 rounded-2xl border border-slate-200 mb-5">
           <h4 class="font-black text-slate-800 m-0 mb-3">📢 建立考卷（期中／期末定期考）</h4>
-          <div class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-3">
-            <input id="adminExamId" type="text" placeholder="考卷編號 (ID)" class="p-2 border rounded-lg bg-slate-50" readonly />
-            <input id="adminExamTitle" type="text" placeholder="測驗標題" class="p-2 border rounded-lg" />
-            <select id="adminExamType" class="p-2 border rounded-lg">
-              <option value="midterm">期中定期考 (Midterm)</option>
-              <option value="final">期末定期考 (Final)</option>
-            </select>
-            <select id="adminExamBookSelect" onchange="onAdminExamBookChange()" class="p-2 border rounded-lg">
-              <option value="sf1">三年級上學期 (Super Fun 1)</option>
-              <option value="sf2">三年級下學期 (Super Fun 2)</option>
-              <option value="sf3">四年級上學期 (Super Fun 3)</option>
-              <option value="sf4">四年級下學期 (Super Fun 4)</option>
-              <option value="sf5">五年級上學期 (Super Fun 5)</option>
-              <option value="sf6">五年級下學期 (Super Fun 6)</option>
-              <option value="sf7">六年級上學期 (Super Fun 7)</option>
-              <option value="sf8">六年級下學期 (Super Fun 8)</option>
-            </select>
+          <input id="adminExamId" type="hidden" />
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+            <div>
+              <label class="block text-xs font-black text-slate-600 mb-1">試卷名稱</label>
+              <input id="adminExamTitle" type="text" placeholder="例如：115學年度上學期 期中口說評量（三上 SF1）" class="w-full p-2 border rounded-lg font-bold text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-black text-slate-600 mb-1">測驗類型（可自行輸入）</label>
+              <input id="adminExamType" type="text" list="examTypeSuggestions" placeholder="例如：期中定期評量、單元小考、補考、朗讀練習" class="w-full p-2 border rounded-lg font-bold text-sm" />
+              <datalist id="examTypeSuggestions">
+                <option value="期中定期評量"></option>
+                <option value="期末定期評量"></option>
+                <option value="單元小考"></option>
+                <option value="口說補考"></option>
+                <option value="朗讀練習"></option>
+              </datalist>
+            </div>
+            <div>
+              <label class="block text-xs font-black text-slate-600 mb-1">教材冊別</label>
+              <select id="adminExamBookSelect" onchange="onAdminExamBookChange()" class="w-full p-2 border rounded-lg font-bold text-sm">
+                <option value="sf1">三年級上學期 (Super Fun 1)</option>
+                <option value="sf2">三年級下學期 (Super Fun 2)</option>
+                <option value="sf3">四年級上學期 (Super Fun 3)</option>
+                <option value="sf4">四年級下學期 (Super Fun 4)</option>
+                <option value="sf5">五年級上學期 (Super Fun 5)</option>
+                <option value="sf6">五年級下學期 (Super Fun 6)</option>
+                <option value="sf7">六年級上學期 (Super Fun 7)</option>
+                <option value="sf8">六年級下學期 (Super Fun 8)</option>
+              </select>
+            </div>
           </div>
-          <label class="flex items-center gap-2 text-sm font-bold text-rose-700 mb-3">
-            <input id="adminDisableAudio" type="checkbox" /> 🔇 關閉口說示範音（純口說考核，不提供示範發音，學生直接看題朗讀）
+          <label class="flex items-center gap-2 text-sm font-bold text-rose-700 mb-2 cursor-pointer">
+            <input id="adminDisableAudio" type="checkbox" class="accent-rose-600" /> 🔇 關閉示範音（學生直接看題朗讀）
           </label>
+          <label class="flex items-center gap-2 text-sm font-black text-indigo-700 mb-2 cursor-pointer">
+            <input id="adminOralRecordMode" type="checkbox" onchange="onToggleOralRecordMode()" class="accent-indigo-600" />
+            🎙️ 真人錄音模式（整卷一檔，老師聽音／AI 輔助評分）
+          </label>
+          <div id="adminOralDurationPanel" style="display:none;" class="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3 mb-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                <label class="text-xs font-black text-indigo-900">⏱️ 學生錄音時限：</label>
+                <input id="adminOralDurationSlider" type="range" min="30" max="90" step="5" value="60" oninput="onOralDurationChange(this.value)" class="w-40 accent-indigo-600 cursor-pointer" />
+                <span id="adminOralDurationLabel" class="px-2.5 py-0.5 bg-indigo-600 text-white text-xs font-black rounded-full">60 秒</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="adminOralSuggestText" class="text-xs font-bold text-emerald-700">目前已選 0 句｜系統建議：30 秒</span>
+                <button type="button" onclick="applySuggestedOralDuration()" class="px-2.5 py-1 bg-emerald-600 text-white text-xs font-black rounded-lg cursor-pointer">⚡ 套用建議秒數</button>
+              </div>
+            </div>
+            <div class="text-[11px] font-bold text-amber-800">💡 防呆提示：真人錄音模式採用「整卷錄製成單一音檔」，建議僅勾選口說題（Phonics、課本句型）或匯入自訂 Excel/CSV 題目，不建議混搭聽力選擇題。</div>
+          </div>
+
+          <!-- 老師自訂 Excel / CSV 口說題庫匯入區 -->
+          <div class="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 mb-3">
+            <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
+              <span class="text-xs font-black text-indigo-900">📂 老師自訂口說題庫（選填：可上傳 Excel / CSV 取代或搭配上方課本題目）</span>
+              <button type="button" onclick="downloadExamExcelTemplate()" class="px-2.5 py-1 bg-white border border-indigo-300 text-indigo-800 text-xs font-bold rounded-lg cursor-pointer">📥 下載題目範本 (CSV)</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="adminExamExcelInput" type="file" accept=".xlsx,.xls,.csv" onchange="handleExamExcelUpload(event)" class="text-xs text-slate-600" />
+              <button id="adminExcelClearBtn" type="button" onclick="clearExamExcelQuestions()" style="display:none;" class="px-2 py-1 bg-rose-100 text-rose-700 text-xs font-bold rounded-lg cursor-pointer">✕ 清除匯入題目</button>
+            </div>
+            <div id="adminExcelPreviewArea" class="mt-2 text-xs font-bold text-emerald-700" style="display:none;"></div>
+          </div>
           <div class="mb-3">
             <div class="text-xs font-black text-slate-600 mb-1">施測班級（符合學生登入時自動推播）：</div>
             <div id="adminExamClassBoxes" class="flex flex-wrap gap-2 p-2.5 bg-slate-50 rounded-xl border"></div>
@@ -691,6 +755,51 @@
           <table class="admin-table">
             <thead><tr><th>交卷時間</th><th>班級</th><th>座號</th><th>姓名</th><th>總成績</th><th>聽力</th><th>Phonics</th><th>句型</th><th>未通過題目</th><th>重測操作</th></tr></thead>
             <tbody id="adminExamRecordsTbody"><tr><td colspan="10">請選擇考卷與班級開始查閱</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 4: 口說錄音閱卷與 AI 初評 -->
+      <div id="adminTabOral" style="display:none;">
+        <div class="admin-control-bar flex-wrap">
+          <div class="flex items-center gap-2">
+            <label class="font-bold text-sm">考卷：</label>
+            <select id="oralFilterExam" onchange="window.OralGradingAdmin && window.OralGradingAdmin.renderTable()" class="p-1.5 border rounded-lg text-sm font-bold"><option value="ALL">全部考卷</option></select>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="font-bold text-sm">班級：</label>
+            <select id="oralFilterClass" onchange="window.OralGradingAdmin && window.OralGradingAdmin.renderTable()" class="p-1.5 border rounded-lg text-sm font-bold"><option value="ALL">全部班級</option></select>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="font-bold text-sm">狀態：</label>
+            <select id="oralFilterStatus" onchange="window.OralGradingAdmin && window.OralGradingAdmin.renderTable()" class="p-1.5 border rounded-lg text-sm font-bold">
+              <option value="ALL">全部狀態</option>
+              <option value="ungraded">待評分</option>
+              <option value="graded">已評分</option>
+            </select>
+          </div>
+          <span id="oralRecordCountBadge" class="text-xs font-black text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-full">共 0 筆</span>
+          <div class="flex flex-wrap gap-2 ml-auto">
+            <button id="oralBatchAiBtn" type="button" onclick="window.OralGradingAdmin && window.OralGradingAdmin.batchAiGrade()" class="px-3 py-2 bg-indigo-600 text-white font-black rounded-lg text-sm cursor-pointer">🤖 AI 批次初評</button>
+            <button type="button" onclick="window.OralGradingAdmin && window.OralGradingAdmin.fetchRecords()" class="px-3 py-2 bg-sky-600 text-white font-bold rounded-lg text-sm cursor-pointer">🔄 重新整理</button>
+            <button type="button" onclick="window.OralGradingAdmin && window.OralGradingAdmin.exportClassExcel()" class="px-3 py-2 bg-emerald-600 text-white font-bold rounded-lg text-sm cursor-pointer">📊 匯出 Excel 總表 (.xlsx)</button>
+            <button type="button" onclick="window.OralGradingAdmin && window.OralGradingAdmin.printClassSummaryReport()" class="px-3 py-2 bg-white border border-slate-800 text-slate-900 font-bold rounded-lg text-sm cursor-pointer">🖨️ 列印全班總表</button>
+            <button type="button" onclick="window.OralGradingAdmin && window.OralGradingAdmin.deleteBatch()" class="px-3 py-2 bg-rose-600 text-white font-bold rounded-lg text-sm cursor-pointer">🗑 批次清理舊錄音</button>
+          </div>
+        </div>
+
+        <div id="oralBatchAiProgressWrap" style="display:none;" class="bg-indigo-50 border border-indigo-200 rounded-xl p-3 mb-3">
+          <div id="oralBatchAiProgressText" class="text-xs font-black text-indigo-900 mb-1.5">🤖 準備開始 AI 批次初評...</div>
+          <div class="w-full h-2.5 bg-indigo-100 rounded-full overflow-hidden">
+            <div id="oralBatchAiProgressBar" style="width:0%; height:100%; background:#4f46e5; transition:width 0.2s linear;"></div>
+          </div>
+        </div>
+
+        <div class="admin-table-box">
+          <h4 class="font-black text-slate-800 m-0 mb-3">🎧 學生口說錄音閱卷清單</h4>
+          <table class="admin-table">
+            <thead><tr><th>上傳時間</th><th>班級</th><th>座號</th><th>姓名</th><th>考卷／題號</th><th>評量狀態</th><th>操作</th></tr></thead>
+            <tbody id="oralRecordsTbody"><tr><td colspan="7" class="text-center py-6 font-bold text-slate-400">請點選「重新整理」載入口說錄音名單</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -860,6 +969,79 @@
     </div>
   </div>
 
+  <!-- 彈窗 7：教師口說錄音聽音閱卷與 Gemini AI 初評 -->
+  <div id="oralGradingModal" class="admin-modal-wrapper">
+    <div class="bg-white rounded-3xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="flex justify-between items-center mb-3 border-b pb-2.5">
+        <div>
+          <h3 class="text-lg font-black text-indigo-900 m-0">🎧 口說錄音聽音閱卷</h3>
+          <div id="oralModalStudentMeta" class="text-xs font-bold text-slate-500 mt-0.5">班級 座號 姓名</div>
+        </div>
+        <button type="button" onclick="window.OralGradingAdmin && window.OralGradingAdmin.closeGradingModal()" class="w-8 h-8 rounded-full bg-slate-100 font-black cursor-pointer">✕</button>
+      </div>
+
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-3">
+        <div class="text-xs font-black text-slate-500 mb-1">📝 評量題目：</div>
+        <div id="oralModalPromptText" class="text-sm font-black text-slate-900">-</div>
+      </div>
+
+      <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3 mb-3">
+        <div id="oralModalAudioStatus" class="text-xs font-bold text-sky-800 mb-1.5">⏳ 準備載入音檔...</div>
+        <audio id="oralModalAudioPlayer" controls style="width:100%; display:none;"></audio>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-indigo-50 border border-indigo-200 rounded-2xl p-3 mb-3">
+        <div>
+          <div class="text-xs font-black text-indigo-900">🤖 Gemini AI 聽音初評輔助</div>
+          <div id="oralAiStatusMsg" class="text-xs font-bold text-slate-600 mt-0.5">點擊右側按鈕，AI 將自動填入建議分數與評語供老師參考。</div>
+        </div>
+        <button id="oralAiGradeBtn" type="button" onclick="window.OralGradingAdmin && window.OralGradingAdmin.runAiGrade()" class="px-4 py-2 bg-indigo-600 text-white text-xs font-black rounded-xl cursor-pointer whitespace-nowrap">✨ AI 聽音初評</button>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3 mb-3">
+        <div class="border rounded-xl p-2.5 text-center">
+          <label class="block text-xs font-black text-slate-700 mb-1">發音準確度 (0~40)</label>
+          <input id="oralScorePron" type="number" min="0" max="40" oninput="window.OralGradingAdmin && window.OralGradingAdmin.recalcTotal()" class="w-full p-1.5 border rounded-lg text-center font-black text-lg" />
+        </div>
+        <div class="border rounded-xl p-2.5 text-center">
+          <label class="block text-xs font-black text-slate-700 mb-1">句型流暢度 (0~30)</label>
+          <input id="oralScoreFlue" type="number" min="0" max="30" oninput="window.OralGradingAdmin && window.OralGradingAdmin.recalcTotal()" class="w-full p-1.5 border rounded-lg text-center font-black text-lg" />
+        </div>
+        <div class="border rounded-xl p-2.5 text-center">
+          <label class="block text-xs font-black text-slate-700 mb-1">音量與語調 (0~30)</label>
+          <input id="oralScoreInto" type="number" min="0" max="30" oninput="window.OralGradingAdmin && window.OralGradingAdmin.recalcTotal()" class="w-full p-1.5 border rounded-lg text-center font-black text-lg" />
+        </div>
+      </div>
+
+      <div class="flex items-center justify-center gap-3 mb-3 p-2 bg-slate-50 rounded-xl border">
+        <span class="text-sm font-black text-slate-700">總分：</span>
+        <span id="oralModalTotalScore" class="text-2xl font-black text-indigo-700">0 分</span>
+        <span id="oralModalLevelBadge" class="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-800">需複習加強</span>
+      </div>
+
+      <div class="mb-3">
+        <div class="text-xs font-black text-emerald-800 mb-1.5">✅ 表現亮點（可複選）：</div>
+        <div id="oralGradeHighlightsBox" class="flex flex-wrap gap-1.5"></div>
+      </div>
+      <div class="mb-3">
+        <div class="text-xs font-black text-amber-800 mb-1.5">💡 建議加強（可複選）：</div>
+        <div id="oralGradeSuggestionsBox" class="flex flex-wrap gap-1.5"></div>
+      </div>
+      <div class="mb-4">
+        <label class="block text-xs font-black text-slate-700 mb-1">📝 老師評語與學習回饋（50字內）：</label>
+        <textarea id="oralGradeComment" rows="2" class="w-full p-2 border rounded-xl text-sm font-bold" placeholder="例如：單字發音很準確，聲音很有自信，記得注意字尾音喔！"></textarea>
+      </div>
+
+      <div class="flex flex-wrap gap-2 mb-2">
+        <button id="oralSaveScoreBtn" type="button" onclick="window.OralGradingAdmin && window.OralGradingAdmin.saveScore(false)" class="px-4 py-2.5 bg-emerald-600 text-white font-black rounded-xl cursor-pointer">💾 儲存評分</button>
+        <button id="oralSaveAndNextBtn" type="button" onclick="window.OralGradingAdmin && window.OralGradingAdmin.saveScore(true)" class="flex-1 py-2.5 bg-indigo-600 text-white font-black rounded-xl cursor-pointer">💾 儲存並跳下一筆 ▶</button>
+        <button type="button" onclick="window.OralGradingAdmin && window.OralGradingAdmin.printCurrentReport()" class="px-3.5 py-2.5 bg-white border-2 border-slate-800 text-slate-900 font-black rounded-xl cursor-pointer">🖨️ A4 評量單</button>
+        <button type="button" onclick="window.OralGradingAdmin && window.OralGradingAdmin.closeGradingModal()" class="px-3.5 py-2.5 bg-slate-200 text-slate-800 font-bold rounded-xl cursor-pointer">關閉</button>
+      </div>
+      <div class="text-[11px] font-bold text-slate-400 text-center">快捷鍵：Space 播放/暫停 ｜ Enter 儲存並跳下一筆 ｜ ← / → 切換上一位/下一位</div>
+    </div>
+  </div>
+
   <!-- 載入專案腳本（順序不可更動） -->
   <script src="data/school-config.js"></script>
   <script src="data/sf1-structured-data.js"></script>
@@ -875,8 +1057,10 @@
   <script src="js/world-art.js"></script>
   <script src="js/app-core.js"></script>
   <script src="js/practice-modes.js"></script>
+  <script src="js/oral-recorder-bridge.js"></script>
   <script src="js/official-exam.js"></script>
   <script src="js/teacher-admin.js"></script>
+  <script src="js/oral-grading-admin.js"></script>
   <script src="js/world-3d-engine.js"></script>
   <script src="js/bgm-manager.js"></script>
   <script src="js/pwa-qr-manager.js"></script>

@@ -8,6 +8,8 @@ const modeNames = {
   storyListening: '故事聽力測驗'
 };
 
+let customExcelQuestions = [];
+
 function openTeacherAuthModal() {
   document.getElementById('modalPasscode').value = '';
   document.getElementById('modalLoginError').style.display = 'none';
@@ -60,12 +62,21 @@ function switchAdminTab(tabName) {
   document.getElementById('adminTabDashboard').style.display = tabName === 'dashboard' ? 'block' : 'none';
   document.getElementById('adminTabStudents').style.display = tabName === 'students' ? 'block' : 'none';
   document.getElementById('adminTabExams').style.display = tabName === 'exams' ? 'block' : 'none';
+  const oralTab = document.getElementById('adminTabOral');
+  if (oralTab) oralTab.style.display = tabName === 'oral' ? 'block' : 'none';
+
   document.getElementById('tabBtnDashboard').className = tabName === 'dashboard' ? 'px-4 py-2 bg-indigo-600 text-white font-bold rounded-lg' : 'px-4 py-2 bg-white text-indigo-900 font-bold rounded-lg border border-indigo-200';
   document.getElementById('tabBtnStudents').className = tabName === 'students' ? 'px-4 py-2 bg-indigo-600 text-white font-bold rounded-lg' : 'px-4 py-2 bg-white text-indigo-900 font-bold rounded-lg border border-indigo-200';
   document.getElementById('tabBtnExams').className = tabName === 'exams' ? 'px-4 py-2 bg-indigo-600 text-white font-bold rounded-lg' : 'px-4 py-2 bg-white text-indigo-900 font-bold rounded-lg border border-indigo-200';
+  const oralBtn = document.getElementById('tabBtnOral');
+  if (oralBtn) oralBtn.className = tabName === 'oral' ? 'px-4 py-2 bg-indigo-600 text-white font-bold rounded-lg' : 'px-4 py-2 bg-white text-indigo-900 font-bold rounded-lg border border-indigo-200';
+
   if (tabName === 'exams') {
     initNewExamForm();
     loadExamsForTeacher();
+  }
+  if (tabName === 'oral' && window.OralGradingAdmin) {
+    window.OralGradingAdmin.fetchRecords();
   }
 }
 
@@ -354,7 +365,7 @@ function updateAdvancedDashboard(records) {
   const studentArr = Object.entries(studentMap).map(([label, s]) => ({ label, ...s, avgAcc: s.accSum / s.attempts }));
 
   const topAttempts = [...studentArr].sort((a, b) => b.attempts - a.attempts).slice(0, 10).map((s, i) => ({ rank: i + 1, label: `${s.gradeClass} ${s.number}號 ${s.name}`, count: `${s.attempts}次`, acc: `${s.avgAcc.toFixed(1)}%` }));
-  
+
   // High score ranking: requires >= 3 attempts, sorted by avgAcc desc
   const topAcc = [...studentArr].filter(s => s.attempts >= 3).sort((a, b) => b.avgAcc - a.avgAcc).slice(0, 10).map((s, i) => ({ rank: i + 1, label: `${s.gradeClass} ${s.number}號 ${s.name}`, detail: `${s.attempts}次 (${s.totalQ}題)`, acc: `${s.avgAcc.toFixed(1)}%` }));
 
@@ -380,13 +391,13 @@ function updateAdvancedDashboard(records) {
 
   const ctb = document.getElementById('classTableBody');
   if (ctb) ctb.innerHTML = parsedClasses.map((c, idx) => `<tr><td>${idx + 1}</td><td>${escapeHtml(c.name)}</td><td>${c.count} 次</td><td>${c.students} 人</td><td>${c.accuracy.toFixed(1)}%</td><td>${c.status}</td></tr>`).join('');
-  
+
   const tatEl = document.getElementById('topAttemptsTableBody');
   if (tatEl) tatEl.innerHTML = topAttempts.map(s => `<tr><td>${s.rank}</td><td>${escapeHtml(s.label)}</td><td>${s.count}</td><td>${s.acc}</td></tr>`).join('');
-  
+
   const tacEl = document.getElementById('topAccuracyTableBody');
   if (tacEl) tacEl.innerHTML = topAcc.map(s => `<tr><td>${s.rank}</td><td>${escapeHtml(s.label)}</td><td>${s.detail}</td><td>${s.acc}</td></tr>`).join('');
-  
+
   const nhtEl = document.getElementById('needHelpTableBody');
   if (nhtEl) nhtEl.innerHTML = needHelpArr.map(s => `<tr><td>${s.rank}</td><td>${escapeHtml(s.label)}</td><td>${escapeHtml(s.detail)}</td><td>${s.acc}</td></tr>`).join('');
 
@@ -464,13 +475,12 @@ function updateAdvancedDashboard(records) {
 
 function openStudentDiagnosticsByName(gradeClass, number, name) {
   const matchKey = `${gradeClass} (${number}) ${name}`;
-  // Find student in allAdminRecords or studentMap
   const studentRecords = allAdminRecords.filter(r => r.gradeClass === gradeClass && String(r.number) === String(number) && r.name === name);
   if (!studentRecords.length) {
     alert(`找不到 ${gradeClass} ${number}號 ${name} 的作答紀錄！`);
     return;
   }
-  
+
   const totalAttempts = studentRecords.length;
   let accSum = 0;
   let totalQ = 0;
@@ -635,11 +645,85 @@ function sendStudentData(payload, msgEl, onSuccess) {
     .catch(() => { msgEl.innerHTML = '⚠️ 網路連線異常，請稍後再試。'; });
 }
 
+
+function getCurrentAcademicYearLabel() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  // 8月~1月為上學期(民國y-1911)，2月~7月為下學期(民國y-1912)
+  if (m >= 8) return `${y - 1911}學年度上學期`;
+  if (m === 1) return `${y - 1912}學年度上學期`;
+  return `${y - 1912}學年度下學期`;
+}
+
+function getBookShortLabel(bookId) {
+  const map = {
+    sf1: '三上 SF1', sf2: '三下 SF2',
+    sf3: '四上 SF3', sf4: '四下 SF4',
+    sf5: '五上 SF5', sf6: '五下 SF6',
+    sf7: '六上 SF7', sf8: '六下 SF8'
+  };
+  return map[bookId] || String(bookId || '').toUpperCase();
+}
+
+function updateDefaultExamTitlePlaceholder() {
+  const titleEl = document.getElementById('adminExamTitle');
+  const bookSel = document.getElementById('adminExamBookSelect');
+  if (!titleEl) return;
+  const term = getCurrentAcademicYearLabel();
+  const bLabel = bookSel ? getBookShortLabel(bookSel.value) : '';
+  const typeVal = (document.getElementById('adminExamType')?.value || '定期評量').trim();
+  titleEl.placeholder = `例如：${term} ${typeVal}（${bLabel}）`;
+}
+
+function getSuggestedOralDurationSec(count) {
+  if (count <= 3) return 30;
+  if (count <= 5) return 45;
+  if (count <= 7) return 60;
+  if (count <= 9) return 75;
+  return 90;
+}
+
+function onOralDurationChange(val) {
+  const label = document.getElementById('adminOralDurationLabel');
+  if (label) label.textContent = `${val} 秒`;
+}
+
+function applySuggestedOralDuration() {
+  const pCount = document.querySelectorAll('.exam-p-chk:checked').length;
+  const sCount = document.querySelectorAll('.exam-s-chk:checked').length;
+  const excelCount = customExcelQuestions.length;
+  const totalOral = pCount + sCount + excelCount;
+  const suggested = getSuggestedOralDurationSec(totalOral);
+  const slider = document.getElementById('adminOralDurationSlider');
+  if (slider) {
+    slider.value = suggested;
+    onOralDurationChange(suggested);
+  }
+}
+
+function onToggleOralRecordMode() {
+  const isOral = document.getElementById('adminOralRecordMode')?.checked || false;
+  const panel = document.getElementById('adminOralDurationPanel');
+  if (panel) panel.style.display = isOral ? 'block' : 'none';
+  updateSelectedCount();
+}
+
 function initNewExamForm() {
   const ts = new Date().getTime();
   document.getElementById('adminExamId').value = 'exam_' + ts;
-  document.getElementById('adminExamTitle').value = '114學年度英語定期評量';
+  document.getElementById('adminExamTitle').value = '';
+  const typeEl = document.getElementById('adminExamType');
+  if (typeEl) typeEl.value = '';
   document.getElementById('adminDisableAudio').checked = false;
+  const oralChk = document.getElementById('adminOralRecordMode');
+  if (oralChk) oralChk.checked = false;
+  const panel = document.getElementById('adminOralDurationPanel');
+  if (panel) panel.style.display = 'none';
+  const slider = document.getElementById('adminOralDurationSlider');
+  if (slider) { slider.value = 60; onOralDurationChange(60); }
+  clearExamExcelQuestions();
+  updateDefaultExamTitlePlaceholder();
   document.getElementById('adminExamSaveMsg').textContent = '';
   selectedListeningQuestionsMap.clear();
   const lTypeSel = document.getElementById('adminListeningTypeFilter');
@@ -676,6 +760,7 @@ let selectedListeningQuestionsMap = new Map();
 function onAdminExamBookChange() {
   selectedListeningQuestionsMap.clear();
   populateQuestionPools();
+  updateDefaultExamTitlePlaceholder();
 }
 
 function onAdminListeningTypeChange() {
@@ -807,33 +892,53 @@ function updateSelectedCount() {
   const lCount = selectedListeningQuestionsMap.size;
   const pCount = document.querySelectorAll('.exam-p-chk:checked').length;
   const sCount = document.querySelectorAll('.exam-s-chk:checked').length;
+  const excelCount = customExcelQuestions.length;
   const lEl = document.getElementById('adminListeningCount');
   if (lEl) lEl.textContent = `已選 ${lCount} 題`;
   document.getElementById('adminPhonicsCount').textContent = `已選 ${pCount} 題`;
-  document.getElementById('adminSentenceCount').textContent = `已選 ${sCount} 題`;
+  document.getElementById('adminSentenceCount').textContent = excelCount > 0
+    ? `已選 ${sCount} 題 (+匯入 ${excelCount} 題)`
+    : `已選 ${sCount} 題`;
+  const totalOral = pCount + sCount + excelCount;
+  const suggested = getSuggestedOralDurationSec(totalOral);
+  const suggestEl = document.getElementById('adminOralSuggestText');
+  if (suggestEl) {
+    suggestEl.textContent = `目前已選 ${totalOral} 句｜系統建議：${suggested} 秒`;
+  }
 }
 
 function saveAdminExamConfig() {
   const examId = document.getElementById('adminExamId').value.trim();
   const title = document.getElementById('adminExamTitle').value.trim();
-  const examType = document.getElementById('adminExamType').value;
+  const examType = (document.getElementById('adminExamType').value || '定期評量').trim();
   const bookId = document.getElementById('adminExamBookSelect').value;
   const disableAudio = document.getElementById('adminDisableAudio').checked;
+  const isOralMode = document.getElementById('adminOralRecordMode')?.checked || false;
+  const oralDurationSec = Number(document.getElementById('adminOralDurationSlider')?.value || 60);
   const selectedClasses = Array.from(document.querySelectorAll('.exam-cls-chk:checked')).map(c => c.value);
   const listeningQuestions = Array.from(selectedListeningQuestionsMap.values());
+
   const phonicsQuestions = Array.from(document.querySelectorAll('.exam-p-chk:checked')).map(c => ({
     word: c.dataset.word,
     meaning: c.dataset.meaning,
-    audio: c.dataset.audio || ''
+    audio: c.dataset.audio || '',
+    qType: isOralMode ? 'oral_record' : 'phonics'
   }));
   const sentenceQuestions = Array.from(document.querySelectorAll('.exam-s-chk:checked')).map(c => ({
     sentence: c.dataset.sentence,
     meaning: c.dataset.meaning,
-    audio: c.dataset.audio || ''
+    audio: c.dataset.audio || '',
+    qType: isOralMode ? 'oral_record' : 'sentence'
   }));
 
-  if (!title || !selectedClasses.length || (!listeningQuestions.length && !phonicsQuestions.length && !sentenceQuestions.length)) {
-    alert('請填寫標題、勾選至少一個班級，並挑選考試題目！');
+  const normalizedExcelQuestions = customExcelQuestions.map(q => ({
+    ...q,
+    qType: isOralMode ? 'oral_record' : 'sentence'
+  }));
+  const mergedSentences = [...sentenceQuestions, ...normalizedExcelQuestions];
+
+  if (!title || !selectedClasses.length || (!listeningQuestions.length && !phonicsQuestions.length && !mergedSentences.length)) {
+    alert('請填寫標題、勾選至少一個班級，並挑選課本題目或匯入 Excel 題庫！');
     return;
   }
   const combinedPhonics = [...phonicsQuestions, ...listeningQuestions];
@@ -845,13 +950,13 @@ function saveAdminExamConfig() {
     body: JSON.stringify({
       action: 'saveExamConfig',
       passcode: currentTeacher.passcode,
-      exam: { examId, title, examType, bookId, targetClasses: selectedClasses, phonicsQuestions: combinedPhonics, sentenceQuestions, disableAudio, isActive: true }
+      exam: { examId, title, examType, bookId, targetClasses: selectedClasses, phonicsQuestions: combinedPhonics, sentenceQuestions: mergedSentences, disableAudio, oralDurationSec, isActive: true }
     })
   })
     .then(r => r.json())
     .then(data => {
       if (data.status === 'success') {
-        msg.textContent = '✅ 考卷已發布！';
+        msg.textContent = isOralMode ? '✅ 真人錄音口說考卷已發布！' : '✅ 考卷已發布！';
         loadExamsForTeacher();
       } else {
         msg.textContent = '❌ 發布失敗：' + (data.message || '');
@@ -895,7 +1000,7 @@ function fetchAdminExamRecords() {
       if (!list.length) { tbody.innerHTML = '<tr><td colspan="10">尚無交卷資料</td></tr>'; return; }
       tbody.innerHTML = list.map(r => `<tr>
         <td>${r.timestamp}</td><td>${r.gradeClass}</td><td>${r.number} 號</td><td>${r.name}</td>
-        <td><strong>${r.score} 分</strong></td><td>${r.listenScore || '-'}</td><td>${r.phonicsScore || '-'}</td><td>${r.sentenceScore || '-'}</td>
+        <td><strong>${r.score === '待老師評分' ? '待老師評分' : r.score + ' 分'}</strong></td><td>${r.listenScore || '-'}</td><td>${r.phonicsScore || '-'}</td><td>${r.sentenceScore || '-'}</td>
         <td>${r.wrongDetails || '-'}</td>
         <td><button type="button" onclick="handleResetSingleStudent('${r.examId}','${r.gradeClass}','${r.number}','${r.name}')" class="px-2 py-1 bg-amber-500 text-white text-xs font-bold rounded">🔄 允許重測</button></td>
       </tr>`).join('');
@@ -948,4 +1053,79 @@ function exportExamRecordsCsv() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+}
+
+// =========================================================
+// 老師自訂 Excel / CSV 口說題庫匯入功能
+// =========================================================
+function downloadExamExcelTemplate() {
+  const csv = "\uFEFF題號,英文題目,中文提示\n1,What time do you get up?,你幾點起床？\n2,I get up at seven o'clock.,我七點起床。\n";
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '口說測驗題目範本.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+function handleExamExcelUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (typeof XLSX === 'undefined') {
+    alert('Excel 解析元件尚未載入，請確認 index.html 已加入 SheetJS CDN 並重新整理網頁。');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = function (e) {
+    try {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: 'array' });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+      customExcelQuestions = rows.map(r => {
+        const text = String(r['英文題目'] || r['題目文字'] || r['題目'] || r['English'] || r['text'] || '').trim();
+        const meaning = String(r['中文提示'] || r['中文'] || r['Chinese'] || r['meaning'] || '').trim();
+        return text ? { sentence: text, word: text, meaning: meaning, audio: '', qType: 'oral_record' } : null;
+      }).filter(Boolean);
+
+      const previewEl = document.getElementById('adminExcelPreviewArea');
+      const clearBtn = document.getElementById('adminExcelClearBtn');
+      if (!customExcelQuestions.length) {
+        alert('找不到有效題目！請確認第一列包含「英文題目」欄位。');
+        clearExamExcelQuestions();
+        return;
+      }
+
+      // 匯入 Excel 題目時自動勾選真人錄音模式
+      const oralChk = document.getElementById('adminOralRecordMode');
+      if (oralChk) { oralChk.checked = true; onToggleOralRecordMode(); }
+
+      if (previewEl) {
+        previewEl.style.display = 'block';
+        previewEl.innerHTML = `✅ 已成功匯入 <strong>${customExcelQuestions.length}</strong> 題自訂口說題目：` +
+          customExcelQuestions.slice(0, 3).map((q, i) => `<div class="text-slate-600 font-normal">${i + 1}. ${escapeHtml(q.sentence)}</div>`).join('') +
+          (customExcelQuestions.length > 3 ? `<div class="text-slate-400 font-normal">...等共 ${customExcelQuestions.length} 題</div>` : '');
+      }
+      if (clearBtn) clearBtn.style.display = 'inline-block';
+      updateSelectedCount();
+    } catch (err) {
+      alert('檔案解析失敗，請確認格式為 .xlsx、.xls 或 .csv。');
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function clearExamExcelQuestions() {
+  customExcelQuestions = [];
+  const input = document.getElementById('adminExamExcelInput');
+  const previewEl = document.getElementById('adminExcelPreviewArea');
+  const clearBtn = document.getElementById('adminExcelClearBtn');
+  if (input) input.value = '';
+  if (previewEl) { previewEl.style.display = 'none'; previewEl.innerHTML = ''; }
+  if (clearBtn) clearBtn.style.display = 'none';
+  if (document.getElementById('adminSentenceCount')) {
+    updateSelectedCount();
+  }
 }

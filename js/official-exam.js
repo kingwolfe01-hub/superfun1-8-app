@@ -151,7 +151,11 @@ function checkActiveStudentExam(gradeClass, number, onComplete) {
           if (titleEl) titleEl.style.color = '#166534';
           if (descEl) {
             descEl.style.color = '#14532d';
-            descEl.innerHTML = `您已於本次定期考完成交卷，獲得 <strong>${studentAssignedExam.previousScore !== null ? studentAssignedExam.previousScore + ' 分' : '已交卷'}</strong>。<br>（正式測驗每人限考一次，如需補考請洽詢任課老師後點右上角「更新狀態」）`;
+            const prevScore = studentAssignedExam.previousScore;
+            const prevScoreDisplay = prevScore === '待老師評分'
+              ? '待老師評分'
+              : (prevScore !== null && prevScore !== '' ? prevScore + ' 分' : '已交卷');
+            descEl.innerHTML = `您已於本次定期考完成交卷，目前結果：<strong>${prevScoreDisplay}</strong>。<br>（正式測驗每人限考一次，如需補考請洽詢任課老師後點右上角「更新狀態」）`;
           }
           if (startBtn) {
             startBtn.disabled = true;
@@ -206,12 +210,12 @@ function startOfficialExam() {
   let pList = [];
   (rawP || []).forEach(q => {
     if (q.isListening || (q.qType && q.qType.startsWith('listen_'))) lList.push(q);
-    else pList.push({ ...q, qType: 'phonics' });
+    else pList.push({ ...q, qType: q.qType === 'oral_record' ? 'oral_record' : 'phonics' });
   });
   let sList = [];
   (rawS || []).forEach(q => {
     if (q.isListening || (q.qType && q.qType.startsWith('listen_'))) lList.push(q);
-    else sList.push({ ...q, qType: 'sentence' });
+    else sList.push({ ...q, qType: q.qType === 'oral_record' ? 'oral_record' : 'sentence' });
   });
 
   const seenL = new Set();
@@ -225,7 +229,17 @@ function startOfficialExam() {
     }
   });
 
-  examQuestionsQueue = [...uniqueLList, ...pList, ...sList];
+  // 若為整卷真人錄音模式（無聽力選擇題且含 oral_record），合併成單一提詞機題卡
+  const oralOnlyItems = [...pList, ...sList].filter(q => q.qType === 'oral_record');
+  if (oralOnlyItems.length > 0 && uniqueLList.length === 0) {
+    examQuestionsQueue = [{
+      qType: 'oral_full_sheet',
+      items: oralOnlyItems,
+      maxDurationSec: Number(studentAssignedExam.oralDurationSec || 60)
+    }];
+  } else {
+    examQuestionsQueue = [...uniqueLList, ...pList, ...sList];
+  }
   if (!examQuestionsQueue.length) {
     alert('老師尚未在此考卷中配置題目！');
     return;
@@ -241,6 +255,37 @@ function startOfficialExam() {
   document.getElementById('exam-result-view').style.display = 'none';
   document.getElementById('exam-view-title').textContent = studentAssignedExam.title;
   renderExamQuestion();
+}
+
+let oralTeleprompterIdx = 0;
+function renderOralTeleprompter(items) {
+  const targetText = document.getElementById('exam-target-text');
+  if (!targetText) return;
+  targetText.innerHTML = `<div class="w-full text-left space-y-2 mt-1">` + items.map((it, idx) => {
+    const txt = it.sentence || it.word || '';
+    const zh = it.meaning || '';
+    const active = idx === oralTeleprompterIdx;
+    return `<div onclick="selectOralTeleprompterLine(${idx})" class="cursor-pointer rounded-2xl px-3.5 py-2.5 border-2 transition-all ${active ? 'bg-amber-100 border-amber-400 scale-[1.01] shadow-sm' : 'bg-white border-slate-200 opacity-80'}">
+      <div class="text-base md:text-lg font-black text-slate-900">${idx + 1}. ${escapeHtml(txt)}</div>
+      ${zh ? `<div class="text-xs font-bold text-slate-500 mt-0.5">${escapeHtml(zh)}</div>` : ''}
+    </div>`;
+  }).join('') + `</div>`;
+}
+
+function selectOralTeleprompterLine(idx) {
+  const q = examQuestionsQueue[examCurrentIdx];
+  if (!q || !q.items) return;
+  oralTeleprompterIdx = Math.max(0, Math.min(q.items.length - 1, idx));
+  renderOralTeleprompter(q.items);
+}
+
+function advanceOralTeleprompterLine() {
+  const q = examQuestionsQueue[examCurrentIdx];
+  if (!q || !q.items) return;
+  if (oralTeleprompterIdx < q.items.length - 1) {
+    oralTeleprompterIdx++;
+    renderOralTeleprompter(q.items);
+  }
 }
 
 function renderExamQuestion() {
@@ -263,6 +308,10 @@ function renderExamQuestion() {
   const cardBox = document.getElementById('exam-card-box');
 
   cardBox.classList.remove('recording-active');
+  const oralPanel = document.getElementById('exam-oral-recorder-panel');
+  if (oralPanel) oralPanel.style.display = 'none';
+  if (window.OralRecorderBridge) window.OralRecorderBridge.stopAll();
+
   document.getElementById('exam-countdown-overlay').style.display = 'none';
   if (timerBarContainer) timerBarContainer.style.display = 'none';
   targetImg.style.display = 'none';
@@ -292,6 +341,74 @@ function renderExamQuestion() {
   }
 
   listenPanel.style.display = 'none';
+
+  // 單頁整卷真人錄音（KTV 提詞機 + 一學生一音檔一成績）
+  if (q.qType === 'oral_full_sheet') {
+    if (recordBtn) recordBtn.style.display = 'none';
+    if (listenBtn) listenBtn.style.display = 'none';
+    if (oralPanel) oralPanel.style.display = 'block';
+    document.getElementById('exam-progress-badge').textContent = `共 ${q.items.length} 句｜限時 ${q.maxDurationSec} 秒`;
+
+    tag.textContent = '🎙️ 正式口說檢定（整卷一檔）';
+    tag.style.background = '#e0e7ff';
+    tag.style.color = '#3730a3';
+    instructionBox.textContent = '🗣️ 請按下紅色按鈕，倒數 3 秒「嗶」聲後依序唸完全部句子！唸完按停止再送出交卷。';
+    oralTeleprompterIdx = 0;
+    renderOralTeleprompter(q.items);
+    targetMeaning.textContent = '';
+    const fb = document.getElementById('exam-feedback-box');
+    fb.className = 'feedback-box';
+    fb.innerHTML = '';
+
+    const mergedPrompt = q.items.map((it, i) => `${i + 1}. ${it.sentence || it.word || ''}`).join('\n');
+    if (window.OralRecorderBridge) {
+      window.OralRecorderBridge.reset({
+        examId: studentAssignedExam.examId,
+        examTitle: studentAssignedExam.title,
+        questionLabel: '整卷口說',
+        promptText: mergedPrompt,
+        maxDurationSec: q.maxDurationSec,
+        onUploaded: () => {
+          examCurrentIdx++;
+          renderExamQuestion();
+        }
+      });
+    }
+    return;
+  }
+
+  // 真人錄音口說評量題型分支（整合南光錄音與上傳雲端功能）
+  if (q.qType === 'oral_record') {
+    if (recordBtn) recordBtn.style.display = 'none';
+    if (listenBtn) listenBtn.style.display = studentAssignedExam.disableAudio ? 'none' : 'flex';
+    if (oralPanel) oralPanel.style.display = 'block';
+
+    tag.textContent = '🎙️ 真人錄音口說評量';
+    tag.style.background = '#e0e7ff';
+    tag.style.color = '#3730a3';
+    instructionBox.textContent = '🗣️ 題型說明：請按下下方紅色按鈕錄音，唸完後可試聽並上傳給老師。';
+    const qText = q.sentence || q.word || '-';
+    targetText.textContent = qText;
+    targetMeaning.textContent = q.meaning || '';
+    const fb = document.getElementById('exam-feedback-box');
+    fb.className = 'feedback-box';
+    fb.innerHTML = '';
+
+    if (window.OralRecorderBridge) {
+      window.OralRecorderBridge.reset({
+        examId: studentAssignedExam.examId,
+        examTitle: studentAssignedExam.title,
+        questionLabel: `第${examCurrentIdx + 1}題`,
+        promptText: qText,
+        onUploaded: () => {
+          examCurrentIdx++;
+          renderExamQuestion();
+        }
+      });
+    }
+    return;
+  }
+
   if (recordBtn) recordBtn.style.display = 'flex';
   if (listenBtn) listenBtn.style.display = studentAssignedExam.disableAudio ? 'none' : 'flex';
 
@@ -397,7 +514,7 @@ function setupListeningComponents(q, tag, instructionBox) {
     const pickPool = contentWords.length > 0 ? contentWords : words;
     const targetWord = pickPool[Math.floor(Math.random() * pickPool.length)] || words[0] || 'English';
     const escapedTarget = targetWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const blankedText = fullSentence.replace(new RegExp(`\b${escapedTarget}\b`, 'i'), '______');
+    const blankedText = fullSentence.replace(new RegExp(`\\b${escapedTarget}\\b`, 'i'), '______');
     targetText.textContent = blankedText !== fullSentence ? blankedText : fullSentence.replace(targetWord, '______');
 
     optionsGrid.style.display = 'grid';
@@ -660,18 +777,24 @@ function startExamRecognition() {
 
 function submitOfficialExam() {
   stopExamPlaybackAudio();
+  if (window.OralRecorderBridge) window.OralRecorderBridge.stopAll();
   document.getElementById('exam-quiz-view').style.display = 'none';
   document.getElementById('exam-result-view').style.display = 'flex';
   const total = examQuestionsQueue.length;
   const passedTotal = examScoreState.listenOk + examScoreState.phonicsOk + examScoreState.sentOk;
-  const finalScore = Math.round((passedTotal / Math.max(1, total)) * 100);
-  document.getElementById('exam-final-score').textContent = `${finalScore} 分`;
-  document.getElementById('exam-score-details').innerHTML = `
-    <strong>👂 聽力測驗得分：</strong> ${examScoreState.listenOk} / ${examScoreState.listenTotal}<br>
-    <strong>🔤 Phonics 答對：</strong> ${examScoreState.phonicsOk} / ${examScoreState.phonicsTotal}<br>
-    <strong>🧩 核心句型答對：</strong> ${examScoreState.sentOk} / ${examScoreState.sentTotal}<br>
-    （本次作答成績已完成登記並已上傳鎖定）
-  `;
+  const hasOralRecord = examQuestionsQueue.some(q => q.qType === 'oral_record' || q.qType === 'oral_full_sheet');
+  const finalScore = hasOralRecord ? '待老師評分' : Math.round((passedTotal / Math.max(1, total)) * 100);
+
+  document.getElementById('exam-final-score').textContent = hasOralRecord ? '🎙️ 錄音已繳交' : `${finalScore} 分`;
+  document.getElementById('exam-score-details').innerHTML = hasOralRecord
+    ? `<strong>✅ 你的口說錄音檔已全數上傳至雲端！</strong><br>老師聽音評分後將公布成績，本次測驗已完成鎖定。`
+    : `
+      <strong>👂 聽力測驗得分：</strong> ${examScoreState.listenOk} / ${examScoreState.listenTotal}<br>
+      <strong>🔤 Phonics 答對：</strong> ${examScoreState.phonicsOk} / ${examScoreState.phonicsTotal}<br>
+      <strong>🧩 核心句型答對：</strong> ${examScoreState.sentOk} / ${examScoreState.sentTotal}<br>
+      （本次作答成績已完成登記並已上傳鎖定）
+    `;
+
   if (studentAssignedExam) {
     studentAssignedExam.hasSubmitted = true;
     studentAssignedExam.previousScore = finalScore;
@@ -697,6 +820,7 @@ function submitOfficialExam() {
 
 function backToMenuFromExam() {
   stopExamPlaybackAudio();
+  if (window.OralRecorderBridge) window.OralRecorderBridge.stopAll();
   document.getElementById('exam-wrapper').style.display = 'none';
   document.getElementById('main-menu-wrapper').style.display = 'flex';
   if (loggedInStudent) checkActiveStudentExam(loggedInStudent.gradeClass, loggedInStudent.number);
