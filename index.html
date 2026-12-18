@@ -11,7 +11,6 @@
   <meta id="apple-app-title" name="apple-mobile-web-app-title" content="3D英語島" />
   <script>
     (function () {
-      var STORAGE_KEY = 'superfun_active_school_key';
       var schoolPwaMap = {
         nanguang: { key: 'nanguang', manifest: 'manifest-nanguang.json', title: '南光英語島' },
         zhongshan: { key: 'zhongshan', manifest: 'manifest-zhongshan.json', title: '中山英語島' },
@@ -31,12 +30,7 @@
         if (schoolPwaMap[lower]) key = lower;
         else if (aliasMap[rawParam]) key = aliasMap[rawParam];
       }
-      if (!key) {
-        try {
-          var saved = localStorage.getItem(STORAGE_KEY);
-          if (saved && schoolPwaMap[saved]) key = saved;
-        } catch (e) {}
-      }
+      // 無 ?school= 參數時一律預設南光國小，不讀取上次瀏覽記憶
       var target = schoolPwaMap[key] || schoolPwaMap.nanguang;
       var manifestEl = document.getElementById('pwa-manifest-link');
       var appleTitleEl = document.getElementById('apple-app-title');
