@@ -117,21 +117,34 @@ function getActiveSchoolConfig() {
   const params = new URLSearchParams(window.location.search);
   const rawParam = (params.get('school') || '').trim();
   const paramKey = rawParam.toLowerCase();
+  const STORAGE_KEY = 'superfun_active_school_key';
 
-  // 1. 優先比對英文鍵名 (例如 ?school=jingxiu)
+  // 1. 優先比對英文鍵名 (例如 ?school=jingxiu)，並記住這所學校
   if (paramKey && SCHOOL_CONFIGS[paramKey]) {
+    try { localStorage.setItem(STORAGE_KEY, paramKey); } catch (e) {}
     return SCHOOL_CONFIGS[paramKey];
   }
 
-  // 2. 相容中文校名 (例如 ?school=靜修國小 或 彰化縣靜修國小)
+  // 2. 相容中文校名 (例如 ?school=靜修國小 或 彰化縣靜修國小)，並記住這所學校
   if (rawParam) {
     const matched = Object.values(SCHOOL_CONFIGS).find(
       cfg => cfg.schoolValue === rawParam || cfg.schoolFullName === rawParam
     );
-    if (matched) return matched;
+    if (matched) {
+      try { localStorage.setItem(STORAGE_KEY, matched.key); } catch (e) {}
+      return matched;
+    }
   }
 
-  // 3. 皆未符合時預設回南光國小
+  // 3. 若從桌面 App 開啟（無網址參數），優先讀取上次記住的學校
+  try {
+    const savedKey = localStorage.getItem(STORAGE_KEY);
+    if (savedKey && SCHOOL_CONFIGS[savedKey]) {
+      return SCHOOL_CONFIGS[savedKey];
+    }
+  } catch (e) {}
+
+  // 4. 皆未符合時預設回南光國小
   return SCHOOL_CONFIGS.nanguang;
 }
 

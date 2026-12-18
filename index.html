@@ -3,12 +3,48 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <link rel="manifest" href="manifest.json" />
+  <link id="pwa-manifest-link" rel="manifest" href="manifest-nanguang.json" />
   <meta name="theme-color" content="#0284c7" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="3D英語島" />
+  <meta id="apple-app-title" name="apple-mobile-web-app-title" content="3D英語島" />
+  <script>
+    (function () {
+      var STORAGE_KEY = 'superfun_active_school_key';
+      var schoolPwaMap = {
+        nanguang: { key: 'nanguang', manifest: 'manifest-nanguang.json', title: '南光英語島' },
+        zhongshan: { key: 'zhongshan', manifest: 'manifest-zhongshan.json', title: '中山英語島' },
+        dingfan: { key: 'dingfan', manifest: 'manifest-dingfan.json', title: '頂番英語島' },
+        jingxiu: { key: 'jingxiu', manifest: 'manifest-jingxiu.json', title: '靜修英語島' }
+      };
+      var aliasMap = {
+        '南光國小': 'nanguang', '南投縣南光國小': 'nanguang',
+        '中山國小': 'zhongshan', '彰化縣中山國小': 'zhongshan',
+        '頂番國小': 'dingfan', '彰化縣頂番國小': 'dingfan',
+        '靜修國小': 'jingxiu', '彰化縣靜修國小': 'jingxiu'
+      };
+      var rawParam = (new URLSearchParams(window.location.search).get('school') || '').trim();
+      var key = '';
+      if (rawParam) {
+        var lower = rawParam.toLowerCase();
+        if (schoolPwaMap[lower]) key = lower;
+        else if (aliasMap[rawParam]) key = aliasMap[rawParam];
+      }
+      if (!key) {
+        try {
+          var saved = localStorage.getItem(STORAGE_KEY);
+          if (saved && schoolPwaMap[saved]) key = saved;
+        } catch (e) {}
+      }
+      var target = schoolPwaMap[key] || schoolPwaMap.nanguang;
+      var manifestEl = document.getElementById('pwa-manifest-link');
+      var appleTitleEl = document.getElementById('apple-app-title');
+      if (manifestEl) manifestEl.setAttribute('href', target.manifest);
+      if (appleTitleEl) appleTitleEl.setAttribute('content', target.title);
+      document.title = target.title;
+    })();
+  </script>
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230284c7'/%3E%3Ctext x='96' y='132' font-size='110' text-anchor='middle'%3E%F0%9F%8F%9D%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230284c7'/%3E%3Ctext x='96' y='132' font-size='110' text-anchor='middle'%3E%F0%9F%8F%9D%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <title>Super Fun 教材整合平台 - 3D 環遊英語島</title>
