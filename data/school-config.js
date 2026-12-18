@@ -115,10 +115,23 @@ const SCHOOL_CONFIGS = {
 
 function getActiveSchoolConfig() {
   const params = new URLSearchParams(window.location.search);
-  const paramKey = (params.get('school') || '').toLowerCase().trim();
+  const rawParam = (params.get('school') || '').trim();
+  const paramKey = rawParam.toLowerCase();
+
+  // 1. 優先比對英文鍵名 (例如 ?school=jingxiu)
   if (paramKey && SCHOOL_CONFIGS[paramKey]) {
     return SCHOOL_CONFIGS[paramKey];
   }
+
+  // 2. 相容中文校名 (例如 ?school=靜修國小 或 彰化縣靜修國小)
+  if (rawParam) {
+    const matched = Object.values(SCHOOL_CONFIGS).find(
+      cfg => cfg.schoolValue === rawParam || cfg.schoolFullName === rawParam
+    );
+    if (matched) return matched;
+  }
+
+  // 3. 皆未符合時預設回南光國小
   return SCHOOL_CONFIGS.nanguang;
 }
 
