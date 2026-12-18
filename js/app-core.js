@@ -17,6 +17,35 @@ let currentQuizList = [], quizIndex = 0, score = 0, wrongWords = [];
 let audioUnlocked = false, audioCache = {}, playerInitializedBookId = null, activeRecognition = null;
 let currentTeacher = null, allAdminRecords = [];
 
+// 動態載入單冊教材資料（加速手機掃碼開啟，避免一次下載 sf1~sf8 全部 8 冊）
+const loadedBookScripts = {};
+function loadBookScript(bookId) {
+  return new Promise((resolve) => {
+    if (!bookId) return resolve(false);
+    const normalized = String(bookId).toLowerCase().trim();
+    if (!/^sf[1-8]$/.test(normalized)) return resolve(false);
+    if (loadedBookScripts[normalized]) return resolve(true);
+
+    const script = document.createElement('script');
+    script.src = `data/${normalized}-structured-data.js`;
+    script.onload = () => {
+      loadedBookScripts[normalized] = true;
+      // 若 books.js 已載入，確保 bookData 中對應冊別能即時掛載
+      if (typeof bookData !== 'undefined' && typeof window !== 'undefined') {
+        const varName = normalized + 'StructuredData';
+        if (window[varName] && bookData[normalized]) {
+          bookData[normalized].rawUnits = window[varName].rawUnits || bookData[normalized].rawUnits;
+          bookData[normalized].courseData = window[varName].courseData || bookData[normalized].courseData;
+        }
+      }
+      resolve(true);
+    };
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
+}
+
+
 function initSchoolEnvironment() {
   document.title = ACTIVE_SCHOOL.pageTitle;
   const loginTitleEl = document.getElementById('login-school-title');
@@ -105,8 +134,17 @@ function handleStudentLogin() {
     body: JSON.stringify({ school, gradeClass, number, name })
   })
     .then(r => r.json())
-    .then(data => {
+    .then(async data => {
+      if (data.status === 'success') {
+        const serverStudent = data.student || {};
+        const serverBookId = data.bookId || serverStudent.bookId || '';
+        if (serverBookId) {
+          loadingText.textContent = '📚 正在載入專屬教材，請稍候...';
+          await loadBookScript(serverBookId);
+        }
+      }
       loadingText.style.display = 'none';
+      loadingText.textContent = '🛂 護照核發驗證中，請稍候...';
       loginBtn.disabled = false;
 
       if (data.status === 'success') {
